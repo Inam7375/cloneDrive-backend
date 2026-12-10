@@ -6,11 +6,13 @@ import {
   NotFoundException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
+import { stripImageMetadata } from '../common/image-meta.js';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, asc, count, eq, gt, inArray, max } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, isNull, max } from 'drizzle-orm';
 import { FieldCipher } from '../common/field-cipher.js';
 import { isUniqueViolation, type Database } from '../db/database.js';
-import { auditLog, DOCUMENT_TYPES, driverApplications, driverDocuments, fakeGpsFlags } from '../db/schema.js';
+import { auditLog, DOCUMENT_TYPES, driverApplications, driverDocuments, fakeGpsFlags, users } from '../db/schema.js';
+import { GENDER_MISMATCH } from '../users/profile.js';
 import { detectContentType, DocumentStorage } from './document-storage.js';
 import type { ApplicationDetails } from './driver-registration.schemas.js';
 import { PushService } from '../push/push.js';
@@ -45,6 +47,9 @@ export class DriverRegistrationService {
 
   /** Create or edit the application. Editing a rejected one puts it back to draft. */
   async saveDetails(userId: string, { cnic, recordingConsent: _consent, ...details }: ApplicationDetails) {
+    // One gender per person: the profile's (set once, it gates women-only rides) and the reviewed application's.
+    const [me] = await this.db.select({ gender: users.gender }).from(users).where(eq(users.id, userId));
+    if (me?.gender && me.gender !== details.gender) throw new ConflictException(GENDER_MISMATCH);
     const now = new Date();
     const values = {
       ...details,
@@ -71,6 +76,7 @@ export class DriverRegistrationService {
       throw error;
     }
     if (!row) throw new ConflictException('Application is under review or already approved');
+    if (!me?.gender) await this.db.update(users).set({ gender: details.gender }).where(and(eq(users.id, userId), isNull(users.gender)));
     return this.publicView(row);
   }
 
@@ -88,8 +94,10 @@ export class DriverRegistrationService {
     }
 
     const storageKey = `drivers/${userId}/${type}`; // server-chosen key: re-upload replaces, no client path input
-    await this.storage.put(storageKey, file.buffer, contentType);
-    const doc = { storageKey, contentType, sizeBytes: file.size, uploadedAt: new Date() };
+    // The selfie is shown to riders: no GPS or device data may ride along with it.
+    const body = stripImageMetadata(file.buffer, contentType);
+    await this.storage.put(storageKey, body, contentType);
+    const doc = { storageKey, contentType, sizeBytes: body.length, uploadedAt: new Date() };
     await this.db
       .insert(driverDocuments)
       .values({ userId, type, ...doc })

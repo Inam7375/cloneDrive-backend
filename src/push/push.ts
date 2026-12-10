@@ -98,6 +98,14 @@ const MESSAGES: Record<string, (p: P) => Omit<PushMessage, 'event'> | null> = {
       : p.status === 'cancelled'
         ? { title: 'Trip cancelled', body: 'Your trip was cancelled.' }
         : null,
+  // The message text stays off the lock screen.
+  'chat.message': (p) => ({ title: 'New message', body: `Your ${p.from === 'driver' ? 'driver' : 'rider'} sent you a message.` }),
+  'call.incoming': (p) => ({
+    title: 'Incoming call',
+    body: `Your ${p.from === 'driver' ? 'driver' : 'rider'} is calling. Open the app to answer.`,
+    ttlSeconds: 30,
+    channel: 'ride_requests', // loud, like a ringing phone
+  }),
   'sos.started': () => ({ title: 'Safety alert on your trip', body: 'Open the app now.' }),
   'driver.suspended': () => ({ title: 'Account on hold', body: 'You cannot go online until a safety agent reviews your account.' }),
   'fees.unpaid': (p) => ({ title: 'Daily fee due', body: `PKR ${String(p.unpaidTotal)} unpaid. Open the app for your bill number.` }),

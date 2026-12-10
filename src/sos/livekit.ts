@@ -2,7 +2,8 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { CONFIG, type Config } from '../config.js';
 
-export type StreamGrant = 'publish' | 'subscribe';
+/** publish / subscribe: the SOS room. call: a rider-driver voice call (both ways, microphone only). */
+export type StreamGrant = 'publish' | 'subscribe' | 'call';
 
 /** The SOS video room: the driver publishes, safety agents watch. */
 export abstract class LiveKit {
@@ -34,7 +35,10 @@ class LiveKitServer extends LiveKit {
   }
 
   token(room: string, identity: string, grant: StreamGrant) {
-    const video = { room, roomJoin: true, canPublish: grant === 'publish', canSubscribe: grant === 'subscribe', canPublishData: false };
+    const video =
+      grant === 'call'
+        ? { room, roomJoin: true, canPublish: true, canSubscribe: true, canPublishSources: ['microphone'], canPublishData: false }
+        : { room, roomJoin: true, canPublish: grant === 'publish', canSubscribe: grant === 'subscribe', canPublishData: false };
     return this.sign({ video, sub: identity }, '10m');
   }
 

@@ -21,11 +21,17 @@ const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull(
 
 export const userRole = pgEnum('user_role', ['user', 'ops', 'admin']);
 
-// shortcut: phone + role only; the OTP auth module adds the rest of the profile.
+export const gender = pgEnum('gender', ['male', 'female']);
+
 export const users = pgTable('users', {
   id: uuid().primaryKey().defaultRandom(),
   phone: text().notNull().unique(),
   role: userRole().notNull().default('user'),
+  // Profile (GET/PUT /me/profile). Gender is set once and then locked: it decides who can book women-drivers-only
+  // rides, so only support can change it.
+  name: text(),
+  gender: gender(),
+  photoAt: timestamp('photo_at', { withTimezone: true }), // set = a profile photo is stored at users/<id>/photo
   createdAt: createdAt(),
 });
 
@@ -42,7 +48,6 @@ export const DOCUMENT_TYPES = [
 ] as const;
 
 export const vehicleType = pgEnum('vehicle_type', VEHICLE_TYPES);
-export const gender = pgEnum('gender', ['male', 'female']);
 export const applicationStatus = pgEnum('driver_application_status', APPLICATION_STATUSES);
 export const documentType = pgEnum('driver_document_type', DOCUMENT_TYPES);
 
@@ -224,6 +229,8 @@ export const trips = pgTable(
     uniqueIndex('trips_one_active_per_driver').on(t.driverId).where(ACTIVE_TRIP),
     uniqueIndex('trips_one_active_per_rider').on(t.riderId).where(ACTIVE_TRIP),
     index('trips_driver_ended_idx').on(t.driverId, t.endedAt), // daily earnings for the fee engine
+    index('trips_rider_history_idx').on(t.riderId, t.createdAt), // GET /trips/history
+    index('trips_driver_history_idx').on(t.driverId, t.createdAt),
   ],
 );
 
@@ -414,4 +421,98 @@ export const pushTokens = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('push_tokens_user_idx').on(t.userId, t.updatedAt)],
+);
+
+// ---- Ratings and reports ----
+
+// The rider rates the driver once per completed trip (spec 2.1). Drivers' averages show on offers and trips.
+export const tripRatings = pgTable(
+  'trip_ratings',
+  {
+    tripId: uuid('trip_id').primaryKey().references(() => trips.id), // one rating per trip
+    driverId: uuid('driver_id').notNull().references(() => users.id),
+    riderId: uuid('rider_id').notNull().references(() => users.id),
+    stars: integer().notNull(),
+    comment: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('trip_ratings_driver_idx').on(t.driverId)],
+);
+
+export const REPORT_CATEGORIES = [
+  'unsafe_driving',
+  'harassment',
+  'rude_behaviour',
+  'asked_more_money',
+  'wrong_vehicle_or_driver',
+  'other',
+] as const;
+export const reportCategory = pgEnum('report_category', REPORT_CATEGORIES);
+export const reportStatus = pgEnum('report_status', ['open', 'closed']);
+
+// "Report a problem" on a trip, by its rider or driver. Ops handle them (dashboard, spec 2.6).
+export const tripReports = pgTable(
+  'trip_reports',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tripId: uuid('trip_id').notNull().references(() => trips.id),
+    reporterId: uuid('reporter_id').notNull().references(() => users.id),
+    category: reportCategory().notNull(),
+    details: text().notNull(),
+    status: reportStatus().notNull().default('open'),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('trip_reports_one_per_reporter').on(t.tripId, t.reporterId), index('trip_reports_status_idx').on(t.status, t.createdAt)],
+);
+
+// ---- Saved places ----
+
+export const placeKind = pgEnum('place_kind', ['home', 'work', 'other']);
+
+// Home / work / favourites for quick booking. Where someone lives is exactly what a stalker wants, so name, address
+// and coordinates are one AES-GCM sealed JSON (FieldCipher); only the kind is in clear (one home, one work).
+export const savedPlaces = pgTable(
+  'saved_places',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id),
+    kind: placeKind().notNull(),
+    sealed: text().notNull(),
+    position: integer().notNull(), // order in the user's list
+  },
+  (t) => [
+    index('saved_places_user_idx').on(t.userId, t.position),
+    uniqueIndex('saved_places_one_home_work').on(t.userId, t.kind).where(sql`kind <> 'other'`),
+  ],
+);
+
+// ---- In-app chat ----
+
+// Rider-driver messages on a trip (spec 2.1: phone numbers are never shown). The text is sealed with FieldCipher;
+// staff can still read it for a report or an SOS.
+export const tripMessages = pgTable(
+  'trip_messages',
+  {
+    id: bigserial({ mode: 'number' }).primaryKey(),
+    tripId: uuid('trip_id').notNull().references(() => trips.id),
+    senderId: uuid('sender_id').notNull().references(() => users.id),
+    sealed: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('trip_messages_trip_idx').on(t.tripId, t.id)],
+);
+
+// ---- Share trip ----
+
+// Live tracking links a rider or driver sends to family during a trip (spec 2.1). Only the token's hash is kept;
+// the link stops working when the trip ends.
+export const tripShares = pgTable(
+  'trip_shares',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    tripId: uuid('trip_id').notNull().references(() => trips.id),
+    createdBy: uuid('created_by').notNull().references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('trip_shares_trip_idx').on(t.tripId, t.createdBy)],
 );

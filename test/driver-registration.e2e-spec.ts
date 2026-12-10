@@ -1,11 +1,10 @@
-﻿import { randomBytes } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import request from 'supertest';
 import { auditLog, DOCUMENT_TYPES } from '../src/db/schema.js';
-import { createTestApp, makeUser } from './test-app.js';
+import { createTestApp, makeUser, TEST_JPEG } from './test-app.js';
 
-const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(64)]);
+const JPEG = TEST_JPEG;
 const CNIC = '61101-1234567-1';
 const details = (overrides: Record<string, unknown> = {}) => ({
   vehicleType: 'car',

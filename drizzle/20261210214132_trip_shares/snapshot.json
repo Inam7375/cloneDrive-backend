@@ -1,0 +1,255 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7b430acc-9a40-47d5-b15d-4b2eb94f373f",
+  "prevIds": [
+    "e869cd45-3f39-4fc6-b295-6e69d291afcf"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "trip_shares"
+      ],
+      "writes": [
+        "s|tbl|public.trip_shares",
+        "n|tbl|public.trip_shares",
+        "e|tbl|public.trip_shares",
+        "n|rel|public.trip_shares",
+        "n|type|public.trip_shares",
+        "n|rel|public.trip_shares_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "trip_shares",
+        "trip_shares_trip_idx"
+      ],
+      "writes": [
+        "s|idx|public.trip_shares_trip_idx",
+        "n|idx|public.trip_shares_trip_idx",
+        "e|idx|public.trip_shares_trip_idx",
+        "n|rel|public.trip_shares_trip_idx"
+      ],
+      "reads": [
+        "n|tbl|public.trip_shares",
+        "n|sch|public",
+        "n|col|public.trip_shares.trip_id",
+        "n|col|public.trip_shares.created_by"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "trip_shares"
+      ],
+      "writes": [
+        "s|fk|public.trip_shares.trip_shares_trip_id_trips_id_fkey",
+        "n|fk|public.trip_shares.trip_shares_trip_id_trips_id_fkey",
+        "e|fk|public.trip_shares.trip_shares_trip_id_trips_id_fkey",
+        "n|con|public.trip_shares.trip_shares_trip_id_trips_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.trip_shares",
+        "n|sch|public",
+        "n|tbl|public.trips",
+        "n|sch|public",
+        "n|col|public.trip_shares.trip_id",
+        "n|col|public.trips.id",
+        "e|uniqueness|public.trips.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "trip_shares"
+      ],
+      "writes": [
+        "s|fk|public.trip_shares.trip_shares_created_by_users_id_fkey",
+        "n|fk|public.trip_shares.trip_shares_created_by_users_id_fkey",
+        "e|fk|public.trip_shares.trip_shares_created_by_users_id_fkey",
+        "n|con|public.trip_shares.trip_shares_created_by_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.trip_shares",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.trip_shares.created_by",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "trip_shares",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_shares",
+        "name": "token_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_shares",
+        "name": "trip_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_shares",
+        "name": "created_by",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_shares",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_shares",
+        "name": "trip_shares_trip_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "trip_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_by",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_shares",
+        "name": "trip_shares_trip_id_trips_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "trip_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "trips",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_shares",
+        "name": "trip_shares_created_by_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "created_by"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_shares",
+        "name": "trip_shares_pkey",
+        "columns": [
+          "token_hash"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

@@ -18,6 +18,8 @@ import {
   ne,
   notExists,
   desc,
+  exists,
+  lt,
   type SQL,
 } from 'drizzle-orm';
 import { isUniqueViolation, type Database } from '../db/database.js';
@@ -28,11 +30,13 @@ import {
   rideOffers,
   rideRequests,
   trips,
+  users,
 } from '../db/schema.js';
 import { FeesService } from '../fees/fees.service.js';
 import { IntegrityService } from '../integrity/integrity.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
-import { distanceKm, within } from './geo.js';
+import { arrivalMinutes, distanceKm, kmBetween, within } from './geo.js';
+import { RatingsService, type DriverRating } from './ratings.service.js';
 import type { CreateRide, DriverLocation } from './rides.schemas.js';
 
 const REQUEST_TTL_MS = 10 * 60_000;
@@ -49,6 +53,9 @@ export const DEVICE_RECHECK = 'Go online again so we can re-check this phone.';
 export const DEVICE_BLOCKED =
   'This phone failed the security check (rooted, emulator or modified app). Use an unmodified phone with the app from Google Play to drive.';
 
+export const WOMEN_ONLY_FOR_WOMEN =
+  'Women-drivers-only rides are for women riders. Set your gender in your profile first.';
+
 export const FAKE_GPS =
   'Fake GPS detected. Turn off any location-faking app to go online. This has been recorded on your account.';
 
@@ -60,6 +67,7 @@ export class RidesService {
   constructor(
     @InjectDrizzle() private readonly db: Database,
     private readonly realtime: RealtimeGateway,
+    private readonly ratings: RatingsService,
     private readonly fees: FeesService,
     private readonly integrity: IntegrityService,
   ) {}
@@ -129,7 +137,11 @@ export class RidesService {
   async makeOffer(driverId: string, requestId: string, amount: number) {
     const driver = await this.onlineDriver(driverId);
     const [request] = await this.db
-      .select({ riderId: rideRequests.riderId })
+      .select({
+        riderId: rideRequests.riderId,
+        pickupLat: rideRequests.pickupLat,
+        pickupLng: rideRequests.pickupLng,
+      })
       .from(rideRequests)
       .where(and(eq(rideRequests.id, requestId), this.visibleTo(driver)));
     if (!request)
@@ -153,7 +165,11 @@ export class RidesService {
     this.realtime.notify([request.riderId], 'ride.offer', {
       rideRequestId: requestId,
       ...offer,
-      driver: driverCard(driver),
+      arrivalMinutes: arrivalMinutes(
+        kmBetween(driver, pickupOf(request)),
+        driver.vehicleType,
+      ),
+      driver: driverCard(driver, (await this.ratings.of([driverId])).get(driverId)),
     });
     return offer;
   }
@@ -161,6 +177,10 @@ export class RidesService {
   // ---------- Rider ----------
 
   async createRequest(riderId: string, input: CreateRide) {
+    if (input.womenOnly) {
+      const [rider] = await this.db.select({ gender: users.gender }).from(users).where(eq(users.id, riderId));
+      if (rider?.gender !== 'female') throw new ForbiddenException(WOMEN_ONLY_FOR_WOMEN);
+    }
     const now = new Date();
     // Expired requests stop counting as "open" before the one-open-request rule is checked.
     await this.db
@@ -201,46 +221,7 @@ export class RidesService {
     }
 
     const view = requestView(request);
-    const nearby = await this.db
-      .select({ id: driverLocations.driverId })
-      .from(driverLocations)
-      .innerJoin(
-        driverApplications,
-        eq(driverApplications.userId, driverLocations.driverId),
-      )
-      .where(
-        and(
-          eq(driverLocations.online, true),
-          gt(
-            driverLocations.updatedAt,
-            new Date(now.getTime() - LOCATION_FRESH_MS),
-          ),
-          eq(driverApplications.status, 'approved'),
-          isNull(driverApplications.suspendedAt),
-          eq(driverApplications.vehicleType, request.vehicleType),
-          request.womenOnly
-            ? eq(driverApplications.gender, 'female')
-            : undefined,
-          ne(driverLocations.driverId, riderId),
-          within(
-            driverLocations.lat,
-            driverLocations.lng,
-            request.pickupLat,
-            request.pickupLng,
-          ),
-          notExists(
-            this.db
-              .select({ id: trips.id })
-              .from(trips)
-              .where(
-                and(
-                  eq(trips.driverId, driverLocations.driverId),
-                  inArray(trips.status, ACTIVE_TRIP),
-                ),
-              ),
-          ),
-        ),
-      );
+    const nearby = await this.nearbyDrivers(request);
     this.realtime.notify(
       nearby.map((d) => d.id),
       'ride.requested',
@@ -265,11 +246,16 @@ export class RidesService {
         status: rideOffers.status,
         createdAt: rideOffers.createdAt,
         driver: driverApplications,
+        at: { lat: driverLocations.lat, lng: driverLocations.lng },
       })
       .from(rideOffers)
       .innerJoin(
         driverApplications,
         eq(driverApplications.userId, rideOffers.driverId),
+      )
+      .leftJoin(
+        driverLocations,
+        eq(driverLocations.driverId, rideOffers.driverId),
       )
       .where(
         and(
@@ -278,11 +264,15 @@ export class RidesService {
         ),
       )
       .orderBy(asc(rideOffers.amount));
+    const ratings = await this.ratings.of(offers.map((o) => o.driver.userId));
     return {
       ...requestView(request),
-      offers: offers.map(({ driver, ...o }) => ({
+      offers: offers.map(({ driver, at, ...o }) => ({
         ...o,
-        driver: driverCard(driver),
+        arrivalMinutes: at
+          ? arrivalMinutes(kmBetween(at, pickupOf(request)), driver.vehicleType)
+          : null,
+        driver: driverCard(driver, ratings.get(driver.userId)),
       })),
     };
   }
@@ -385,7 +375,116 @@ export class RidesService {
     return { status: 'cancelled' as const };
   }
 
+  /**
+   * The rider raises their fare for everyone (inDrive-style counter): drivers nearby see it at once, and the request
+   * gets a fresh 10 minutes. Up only: lowering after drivers have offered would be bait and switch.
+   */
+  async raiseFare(riderId: string, requestId: string, offeredFare: number) {
+    const now = new Date();
+    const [request] = await this.db
+      .update(rideRequests)
+      .set({ offeredFare, expiresAt: new Date(now.getTime() + REQUEST_TTL_MS) })
+      .where(
+        and(
+          eq(rideRequests.id, requestId),
+          eq(rideRequests.riderId, riderId),
+          eq(rideRequests.status, 'open'),
+          gt(rideRequests.expiresAt, now),
+          lt(rideRequests.offeredFare, offeredFare),
+        ),
+      )
+      .returning();
+    if (!request)
+      throw new ConflictException(
+        'You can only raise the fare of an open request',
+      );
+    const view = requestView(request);
+    const nearby = await this.nearbyDrivers(request);
+    this.realtime.notify(
+      nearby.map((d) => d.id),
+      'ride.updated',
+      view,
+    );
+    return view;
+  }
+
+  /** Turn one driver's offer down. That driver can't offer on this request again and no longer sees it. */
+  async declineOffer(riderId: string, requestId: string, offerId: string) {
+    const [offer] = await this.db
+      .update(rideOffers)
+      .set({ status: 'rejected' })
+      .where(
+        and(
+          eq(rideOffers.id, offerId),
+          eq(rideOffers.rideRequestId, requestId),
+          eq(rideOffers.status, 'pending'),
+          exists(
+            this.db
+              .select({ id: rideRequests.id })
+              .from(rideRequests)
+              .where(
+                and(
+                  eq(rideRequests.id, requestId),
+                  eq(rideRequests.riderId, riderId),
+                  eq(rideRequests.status, 'open'),
+                ),
+              ),
+          ),
+        ),
+      )
+      .returning({ driverId: rideOffers.driverId });
+    if (!offer) throw new NotFoundException('No pending offer with this id');
+    this.realtime.notify([offer.driverId], 'ride.closed', {
+      rideRequestId: requestId,
+    });
+    return { status: 'rejected' as const };
+  }
+
   // ---------- Helpers ----------
+
+  /** Online, approved, free drivers of the right kind near the pickup: who a request is shown to. */
+  private nearbyDrivers(request: Request) {
+    return this.db
+      .select({ id: driverLocations.driverId })
+      .from(driverLocations)
+      .innerJoin(
+        driverApplications,
+        eq(driverApplications.userId, driverLocations.driverId),
+      )
+      .where(
+        and(
+          eq(driverLocations.online, true),
+          gt(
+            driverLocations.updatedAt,
+            new Date(Date.now() - LOCATION_FRESH_MS),
+          ),
+          eq(driverApplications.status, 'approved'),
+          isNull(driverApplications.suspendedAt),
+          eq(driverApplications.vehicleType, request.vehicleType),
+          request.womenOnly
+            ? eq(driverApplications.gender, 'female')
+            : undefined,
+          ne(driverLocations.driverId, request.riderId),
+          within(
+            driverLocations.lat,
+            driverLocations.lng,
+            request.pickupLat,
+            request.pickupLng,
+          ),
+          notExists(
+            this.db
+              .select({ id: trips.id })
+              .from(trips)
+              .where(
+                and(
+                  eq(trips.driverId, driverLocations.driverId),
+                  inArray(trips.status, ACTIVE_TRIP),
+                ),
+              ),
+          ),
+        ),
+      );
+  }
 
   private async approvedDriver(driverId: string) {
     const [driver] = await this.db
@@ -488,6 +587,19 @@ export class RidesService {
         ? undefined
         : eq(rideRequests.womenOnly, false),
       ne(rideRequests.riderId, driver.userId),
+      // A rider who declined this driver doesn't want them: hide the request from them.
+      notExists(
+        this.db
+          .select({ id: rideOffers.id })
+          .from(rideOffers)
+          .where(
+            and(
+              eq(rideOffers.rideRequestId, rideRequests.id),
+              eq(rideOffers.driverId, driver.userId),
+              eq(rideOffers.status, 'rejected'),
+            ),
+          ),
+      ),
       within(
         rideRequests.pickupLat,
         rideRequests.pickupLng,
@@ -508,14 +620,20 @@ export class RidesService {
   }
 }
 
+const pickupOf = (r: { pickupLat: number; pickupLng: number }) => ({
+  lat: r.pickupLat,
+  lng: r.pickupLng,
+});
+
 /** A request as anyone outside the rider sees it: no rider identity. */
 function requestView({ riderId: _riderId, ...request }: Request) {
   return request;
 }
 
 /** A driver as the rider sees them: first name and the vehicle to look for. No phone, no CNIC. */
-export function driverCard(d: typeof driverApplications.$inferSelect) {
+export function driverCard(d: typeof driverApplications.$inferSelect, rating?: DriverRating) {
   return {
+    rating,
     firstName: d.fullName.split(' ')[0],
     gender: d.gender,
     vehicleType: d.vehicleType,

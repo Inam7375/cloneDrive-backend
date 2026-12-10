@@ -56,6 +56,7 @@ export async function createTestApp() {
     .overrideProvider(DocumentStorage)
     .useValue({
       put: async (key: string, body: Buffer) => void stored.set(key, body),
+      get: async (key: string) => stored.get(key)!,
       signedUrl: async (key: string) => `https://r2.test/${key}?signed`,
       uploadUrl: async (key: string) => `https://r2.test/${key}?upload`,
       remove: async (key: string) => void stored.delete(key),
@@ -126,6 +127,15 @@ export async function makeUser(
 }
 
 /** An approved driver, skipping the document review. */
+/** A structurally valid JPEG (SOI, JFIF, scan) with random pixels: uploads parse it to strip metadata. */
+export const TEST_JPEG = Buffer.concat([
+  Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]),
+  Buffer.from('JFIF\0\x01\x01\0\0\x01\0\x01\0\0', 'latin1'),
+  Buffer.from([0xff, 0xda, 0x00, 0x02]),
+  randomBytes(64),
+  Buffer.from([0xff, 0xd9]),
+]);
+
 export async function makeDriver(
   app: INestApplication,
   db: TestDb,

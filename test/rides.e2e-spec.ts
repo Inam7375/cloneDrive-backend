@@ -2,7 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { io, type Socket } from 'socket.io-client';
 import request from 'supertest';
-import { rideRequests } from '../src/db/schema.js';
+import { rideRequests, users } from '../src/db/schema.js';
 import { createTestApp, makeDriver, makeUser, deviceOk } from './test-app.js';
 
 // Islamabad, F-7 and around.
@@ -256,6 +256,11 @@ describe('Rides (e2e)', () => {
 
   it('shows women-only requests to women drivers only', async () => {
     const rider = await makeUser(app, db);
+    // Only women riders may ask for women drivers (gender from the profile, set once).
+    await http().post('/rides').set('authorization', rider.auth).send(ride({ womenOnly: true })).expect(403);
+    await http().put('/me/profile').set('authorization', rider.auth).send({ name: 'Sana', gender: 'male' }).expect(200);
+    await http().post('/rides').set('authorization', rider.auth).send(ride({ womenOnly: true })).expect(403);
+    await db.update(users).set({ gender: 'female' }).where(eq(users.id, rider.id)); // as support would
     const man = await driverAt(NEAR);
     const woman = await driverAt(NEAR, { gender: 'female' });
     const { body: created } = await http()

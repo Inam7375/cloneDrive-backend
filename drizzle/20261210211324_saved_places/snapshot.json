@@ -1,0 +1,310 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "634fabee-54b1-4fee-99ee-ee067b627f50",
+  "prevIds": [
+    "66fb7dae-f141-4ac7-a8f8-5f91b9e7304f"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "place_kind"
+      ],
+      "writes": [
+        "s|enum|public.place_kind",
+        "n|enum|public.place_kind",
+        "e|enum|public.place_kind",
+        "n|type|public.place_kind"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "saved_places"
+      ],
+      "writes": [
+        "s|tbl|public.saved_places",
+        "n|tbl|public.saved_places",
+        "e|tbl|public.saved_places",
+        "n|rel|public.saved_places",
+        "n|type|public.saved_places",
+        "n|rel|public.saved_places_pkey"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.place_kind"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "saved_places",
+        "saved_places_user_idx"
+      ],
+      "writes": [
+        "s|idx|public.saved_places_user_idx",
+        "n|idx|public.saved_places_user_idx",
+        "e|idx|public.saved_places_user_idx",
+        "n|rel|public.saved_places_user_idx"
+      ],
+      "reads": [
+        "n|tbl|public.saved_places",
+        "n|sch|public",
+        "n|col|public.saved_places.user_id",
+        "n|col|public.saved_places.position"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "saved_places",
+        "saved_places_one_home_work"
+      ],
+      "writes": [
+        "s|idx|public.saved_places_one_home_work",
+        "n|idx|public.saved_places_one_home_work",
+        "e|idx|public.saved_places_one_home_work",
+        "n|rel|public.saved_places_one_home_work"
+      ],
+      "reads": [
+        "n|tbl|public.saved_places",
+        "n|sch|public",
+        "n|col|public.saved_places.user_id",
+        "n|col|public.saved_places.kind"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "saved_places"
+      ],
+      "writes": [
+        "s|fk|public.saved_places.saved_places_user_id_users_id_fkey",
+        "n|fk|public.saved_places.saved_places_user_id_users_id_fkey",
+        "e|fk|public.saved_places.saved_places_user_id_users_id_fkey",
+        "n|con|public.saved_places.saved_places_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.saved_places",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.saved_places.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "saved_places",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "place_kind",
+        "values": [
+          "home",
+          "work",
+          "other"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "saved_places",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "saved_places",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "saved_places",
+        "name": "kind",
+        "type": "place_kind",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "saved_places",
+        "name": "sealed",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "saved_places",
+        "name": "position",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "saved_places",
+        "name": "saved_places_user_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "position",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "saved_places",
+        "name": "saved_places_one_home_work",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "kind",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "kind <> 'other'",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "saved_places",
+        "name": "saved_places_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "saved_places",
+        "name": "saved_places_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

@@ -6,13 +6,18 @@ import {
   Param,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
+import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import { IntegrityService } from '../integrity/integrity.js';
 import { RidesService } from './rides.service.js';
 import {
   createRideSchema,
+  fareSchema,
+  historySchema,
+  type HistoryQuery,
   idSchema,
   locationSchema,
   offerSchema,
@@ -20,6 +25,9 @@ import {
   type CreateRide,
   type DriverLocation,
 } from './rides.schemas.js';
+import { CommsService, messageSchema } from './comms.service.js';
+import { ShareService } from './share.service.js';
+import { RatingsService, ratingSchema, reportSchema } from './ratings.service.js';
 import { TripsService } from './trips.service.js';
 
 @Controller('rides')
@@ -50,6 +58,25 @@ export class RiderRidesController {
     @Param('offerId', { schema: idSchema }) offerId: string,
   ) {
     return this.rides.acceptOffer(riderId, id, offerId);
+  }
+
+  @Post(':id/offers/:offerId/decline')
+  @HttpCode(200)
+  decline(
+    @CurrentUser('id') riderId: string,
+    @Param('id', { schema: idSchema }) id: string,
+    @Param('offerId', { schema: idSchema }) offerId: string,
+  ) {
+    return this.rides.declineOffer(riderId, id, offerId);
+  }
+
+  @Put(':id/fare')
+  raiseFare(
+    @CurrentUser('id') riderId: string,
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: fareSchema }) body: z.infer<typeof fareSchema>,
+  ) {
+    return this.rides.raiseFare(riderId, id, body.offeredFare);
   }
 
   @Post(':id/cancel')
@@ -102,11 +129,80 @@ export class DriverRidesController {
 
 @Controller('trips')
 export class TripsController {
-  constructor(private readonly trips: TripsService) {}
+  constructor(
+    private readonly trips: TripsService,
+    private readonly ratings: RatingsService,
+    private readonly comms: CommsService,
+    private readonly share: ShareService,
+  ) {}
 
   @Get('current')
   async current(@CurrentUser('id') userId: string) {
     return { trip: await this.trips.current(userId) };
+  }
+
+  @Get('history')
+  history(
+    @CurrentUser('id') userId: string,
+    @Query({ schema: historySchema }) query: HistoryQuery,
+  ) {
+    return this.trips.history(userId, query);
+  }
+
+  @Get(':id/messages')
+  messages(@CurrentUser('id') userId: string, @Param('id', { schema: idSchema }) id: string) {
+    return this.comms.messages(userId, id);
+  }
+
+  // Declared before ':id/:action' so these paths aren't taken for trip actions.
+  @Post(':id/messages')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  send(
+    @CurrentUser('id') userId: string,
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: messageSchema }) body: z.infer<typeof messageSchema>,
+  ) {
+    return this.comms.send(userId, id, body.text);
+  }
+
+  @Post(':id/call')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 600_000 } })
+  call(@CurrentUser('id') userId: string, @Param('id', { schema: idSchema }) id: string) {
+    return this.comms.call(userId, id);
+  }
+
+  /** A live tracking link to send to family (stops working when the trip ends). */
+  @Post(':id/share')
+  @Throttle({ default: { limit: 10, ttl: 600_000 } })
+  shareTrip(@CurrentUser('id') userId: string, @Param('id', { schema: idSchema }) id: string) {
+    return this.share.create(userId, id);
+  }
+
+  @Post(':id/call/end')
+  @HttpCode(200)
+  endCall(@CurrentUser('id') userId: string, @Param('id', { schema: idSchema }) id: string) {
+    return this.comms.endCall(userId, id);
+  }
+
+  // Declared before ':id/:action' so these paths aren't taken for trip actions.
+  @Post(':id/rating')
+  @HttpCode(200)
+  rate(
+    @CurrentUser('id') userId: string,
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: ratingSchema }) body: z.infer<typeof ratingSchema>,
+  ) {
+    return this.ratings.rate(userId, id, body);
+  }
+
+  @Post(':id/report')
+  report(
+    @CurrentUser('id') userId: string,
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: reportSchema }) body: z.infer<typeof reportSchema>,
+  ) {
+    return this.ratings.report(userId, id, body);
   }
 
   /** arrive | start | complete (driver), cancel (either, before start), confirm (rider, after complete). */

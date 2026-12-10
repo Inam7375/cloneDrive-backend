@@ -6,12 +6,16 @@ import {
   RiderRidesController,
   TripsController,
 } from './rides.controllers.js';
+import { liveKitProvider } from '../sos/livekit.js';
+import { CommsService } from './comms.service.js';
+import { ShareService } from './share.service.js';
+import { RatingsService } from './ratings.service.js';
 import { RidesService } from './rides.service.js';
 import { TripsService } from './trips.service.js';
 
 @Module({
   imports: [RealtimeModule, FeesModule],
   controllers: [RiderRidesController, DriverRidesController, TripsController],
-  providers: [RidesService, TripsService],
+  providers: [RidesService, TripsService, RatingsService, CommsService, ShareService, liveKitProvider],
 })
 export class RidesModule {}

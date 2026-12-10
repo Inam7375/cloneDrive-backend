@@ -31,6 +31,38 @@ After a schema change in `src/db/schema.ts`: `npx drizzle-kit generate --name=<w
 - Fake GPS (spec §6: block the driver, flag the account): `PUT /driver/location` carries `mocked`. `online: true` with `mocked: true` takes the driver offline, answers 403, stores the faked position in `fake_gps_flags` (at most once a minute), and emits `driver.fake_gps` to staff. Staff review (`GET /admin/driver-applications/:id`) shows `fakeGpsLast30Days`. It's checked before Play Integrity, so it costs no quota. No automatic suspension yet.
 - Quota: Google allows 10,000 checks a day by default; raise it in Play Console before launch.
 
+## Profile (`src/users`)
+
+- `GET /me/profile` returns `{phone, name, gender, photoAt}`; `PUT /me/profile {name, gender?}`. Names are 2-60 letters in any script.
+- Gender is set once, then locked (409; support changes it). It decides who can book women-drivers-only rides: `POST /rides` with `womenOnly: true` needs a `female` profile (403 otherwise).
+- One gender per person: a driver application with a different gender than the profile is refused (409), and saving an application fills in an unset profile gender.
+- Photo (`src/users/photos.ts`): `PUT /me/profile/photo` (multipart `file`, JPEG/PNG by the bytes, max 2 MB, 10 per 10 min), `GET` (the image), `DELETE`. Only the owner sees it: drivers never see riders' faces.
+- `GET /trips/:id/driver-photo`: the rider of an active trip gets the driver's registration selfie (admin matched it to the CNIC, and the driver can't swap it). 404 for anyone else and once the trip ends. Images are served `private, no-store`.
+- Metadata stripped on upload (`src/common/image-meta.ts`), for profile photos and every driver document: JPEG EXIF/XMP/IPTC/comments go (only the orientation is kept), PNG text/time/EXIF chunks go. GPS in a selfie would otherwise reveal where the driver lives. Damaged files are refused (400).
+
+## In-app chat and calls (`src/rides/comms.service.ts`)
+
+Spec 2.1: rider and driver talk without ever seeing each other's number.
+- Chat: `GET /trips/:id/messages` (last 100; the trip's two people, also after the trip, for reports), `POST /trips/:id/messages {text ≤500}` (active trip only, 30 a minute). Text is sealed with `FieldCipher`; the other side gets `chat.message` live and a push without the text.
+- Calls: `POST /trips/:id/call` starts or joins the trip's LiveKit voice room (`call-<tripId>`) and rings the other side (`call.incoming` + a loud push). The token is microphone-only and its identity is `rider`/`driver`, not the account. `POST /trips/:id/call/end` sends `call.ended`. Active trips only; 10 call starts per 10 minutes. Calls are not recorded.
+
+## Share trip (`src/rides/share.service.ts`)
+
+- `POST /trips/:id/share` (rider or driver, active trip, max 5 links each, 10 per 10 min) returns `{url}` = `TRACKING_BASE_URL/t/<token>`, the same page as SOS links. Only the token's SHA-256 is stored.
+- `GET /track/:token` (public, rate-limited) answers `kind: 'trip'` with status, pickup/drop-off addresses, driver first name, vehicle + plate and the driver's live position. No phones, ids or rider name. 410 once the trip ends. SOS links answer `kind: 'sos'` as before.
+
+## Saved places (`src/users/places.ts`)
+
+- `GET /me/places`; `PUT /me/places {places: [{kind: home|work|other, name, address, lat, lng}]}` replaces the list (max 10, one home, one work; order kept).
+- Name, address and coordinates are sealed with AES-256-GCM (`FieldCipher`): a home address in a database leak is a stalking risk. Only `kind` is in clear, so the database can enforce one home and one work.
+
+## Ratings and reports (`src/rides/ratings.service.ts`)
+
+- `POST /trips/:id/rating {stars 1-5, comment?}`: the trip's rider only, after it's completed, within 7 days, once (409 after). Drivers don't rate riders (not in the spec).
+- Drivers' averages show as `driver.rating: {average, count}` on offers (`GET /rides/:id`, `ride.offer`) and on `GET /trips/current`. `{average: null, count: 0}` = new driver.
+- `GET /trips/history?as=rider|driver&page=N`: finished trips (completed or cancelled), newest first, 20 a page, with `hasMore`. Riders get the driver card, `myRating` and `canRate`; drivers get no rider identity and no per-trip stars, so a low rating can't be traced to a rider. Both get `reported`.
+- `POST /trips/:id/report {category, details}`: rider or driver, any time during or after the trip, once each. Staff get `report.created` live; reports wait in `trip_reports` (status `open`) for the ops screens.
+
 ## Push notifications (`src/push`)
 
 - The app registers its Firebase Installation ID with `PUT /me/push-token {token}` and removes it with `DELETE /me/push-token` before signing out (owner only). A token moves to whoever registers it last; a user keeps their 5 newest phones.
@@ -44,6 +76,11 @@ After a schema change in `src/db/schema.ts`: `npx drizzle-kit generate --name=<w
 | OTP sign-in + refresh tokens + sessions (`src/auth`) | done (SMS provider not wired yet) |
 | Driver registration (`src/drivers`) | done |
 | Device integrity: Play Integrity at sign-in and going online (`src/integrity`) | done (needs the Play Console + Cloud service account) |
+| Profile: name + gender, gender locked, women-only for women riders (`src/users`) | done (no photo yet) |
+| In-app chat (encrypted) and voice calls via LiveKit (`src/rides`) | done (needs LiveKit) |
+| Share trip: live tracking link for family (`src/rides`) | done (the tracking web page is in the dashboard, not built yet) |
+| Saved places: home, work, favourites, encrypted (`src/users`) | done |
+| Ratings (rider rates driver) and trip problem reports (`src/rides`) | done (ops screens to handle reports: dashboard) |
 | Push notifications: FCM to the phone when the app is closed (`src/push`) | done (needs the Firebase project + service account) |
 | Rides: requests, fare offers, matching, trips, live updates (`src/rides`, `src/realtime`) | done |
 | Daily fee: bills, alerts, 7-day block, payment webhook (`src/fees`) | done (payment partner not wired yet) |
@@ -115,8 +152,10 @@ All routes need a bearer token.
 | Method | Path | Who | What |
 |---|---|---|---|
 | POST | `/rides` | rider | `{ vehicleType, womenOnly?, pickup:{lat,lng,address}, dropoff:{...}, offeredFare }`. Islamabad/Rawalpindi only. Open 10 min. One open request at a time |
-| GET | `/rides/:id` | rider | Own request with pending offers (driver first name, vehicle, plate) |
+| GET | `/rides/:id` | rider | Own request with pending offers (driver first name, vehicle, plate, rating, `arrivalMinutes`: straight line x 1.4 at city speed) |
 | POST | `/rides/:id/offers/:offerId/accept` | rider | Creates the trip |
+| POST | `/rides/:id/offers/:offerId/decline` | rider | That driver is told (`ride.closed`), stops seeing the request and can't offer on it again |
+| PUT | `/rides/:id/fare` | rider | `{ offeredFare }`: raise only, open requests only. Resets the 10 min, sends `ride.updated` to nearby drivers (no push) |
 | POST | `/rides/:id/cancel` | rider | While still open |
 | PUT | `/driver/location` | driver | `{ lat, lng, online }`, every few seconds. Online needs an approved application |
 | GET | `/driver/ride-requests` | driver | Open requests within 5 km, same vehicle type; women-only ones for women drivers only |
@@ -126,7 +165,7 @@ All routes need a bearer token.
 | POST | `/trips/:id/cancel` | either | Before the ride starts |
 | POST | `/trips/:id/confirm` | rider | After completion; feeds fraud checks |
 
-Live updates: Socket.IO at path `/realtime`, `auth: { token }`, wait for `ready`. Events: `ride.requested` (nearby drivers), `ride.offer` (rider), `ride.accepted` / `ride.closed` (drivers), `trip.updated` (both). Push only; the socket closes when the access token expires, reconnect with a fresh one.
+Live updates: Socket.IO at path `/realtime`, `auth: { token }`, wait for `ready`. Events: `ride.requested` (nearby drivers), `ride.offer` (rider), `ride.updated` (nearby drivers: fare raised), `ride.accepted` / `ride.closed` (drivers), `trip.updated` (both). Push only; the socket closes when the access token expires, reconnect with a fresh one.
 
 The database enforces one open request per rider and one active trip per driver and per rider.
 

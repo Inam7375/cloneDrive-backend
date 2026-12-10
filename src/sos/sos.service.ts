@@ -11,9 +11,11 @@ import {
   driverApplications,
   driverLocations,
   recordings,
+  rideRequests,
   sosIncidents,
   sosLocations,
   SOS_OUTCOMES,
+  tripShares,
   trips,
   trustedContacts,
   users,
@@ -160,9 +162,10 @@ export class SosService {
 
   // ---------- Public tracking link (sent to trusted contacts) ----------
 
+  /** The public tracking page: an SOS link, or a "share my trip" link. */
   async track(token: string) {
     const [incident] = await this.db.select().from(sosIncidents).where(eq(sosIncidents.trackTokenHash, sha256(token)));
-    if (!incident) throw new NotFoundException();
+    if (!incident) return this.trackSharedTrip(token);
     if (incident.status === 'closed') throw new GoneException('This emergency has been closed');
     const latest = async (userId: string) => {
       const [p] = await this.db
@@ -174,7 +177,38 @@ export class SosService {
       return p ?? null;
     };
     // No names, phones or ids: just where they are.
-    return { status: incident.status, openedAt: incident.openedAt, rider: await latest(incident.riderId), driver: await latest(incident.driverId) };
+    return {
+      kind: 'sos' as const,
+      status: incident.status,
+      openedAt: incident.openedAt,
+      rider: await latest(incident.riderId),
+      driver: await latest(incident.driverId),
+    };
+  }
+
+  /** What family see: the car to look for, where it's going, where it is. No phones, no ids, no rider name. */
+  private async trackSharedTrip(token: string) {
+    const [row] = await this.db
+      .select({ trip: trips, request: rideRequests, driver: driverApplications, at: driverLocations })
+      .from(tripShares)
+      .innerJoin(trips, eq(trips.id, tripShares.tripId))
+      .innerJoin(rideRequests, eq(rideRequests.id, trips.rideRequestId))
+      .innerJoin(driverApplications, eq(driverApplications.userId, trips.driverId))
+      .leftJoin(driverLocations, eq(driverLocations.driverId, trips.driverId))
+      .where(eq(tripShares.tokenHash, sha256(token)));
+    if (!row) throw new NotFoundException();
+    if (!(ACTIVE_TRIP as readonly string[]).includes(row.trip.status)) throw new GoneException('This trip has ended');
+    const d = row.driver;
+    return {
+      kind: 'trip' as const,
+      status: row.trip.status,
+      startedAt: row.trip.startedAt,
+      pickupAddress: row.request.pickupAddress,
+      dropoffAddress: row.request.dropoffAddress,
+      driverFirstName: d.fullName.split(' ')[0],
+      vehicle: `${d.vehicleColor} ${d.vehicleMake} ${d.vehicleModel} · ${d.vehiclePlate}`,
+      driver: row.at ? { lat: row.at.lat, lng: row.at.lng, at: row.at.updatedAt } : null,
+    };
   }
 
   // ---------- Safety desk ----------

@@ -14,6 +14,9 @@ import { SosModule } from './sos/sos.module.js';
 import { NavigationModule } from './navigation/navigation.module.js';
 import { ScheduleModule } from '@nestjs/schedule';
 import { PushModule } from './push/push.js';
+import { ProfileModule } from './users/profile.js';
+import { PhotosModule } from './users/photos.js';
+import { PlacesModule } from './users/places.js';
 
 @Public()
 @Controller('health')
@@ -37,6 +40,9 @@ class HealthController {
     }),
     CommonModule,
     PushModule,
+    ProfileModule,
+    PhotosModule,
+    PlacesModule,
     AuthModule,
     // shortcut: in-memory rate-limit counters, per instance; move to Redis storage before running 2+ instances.
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),

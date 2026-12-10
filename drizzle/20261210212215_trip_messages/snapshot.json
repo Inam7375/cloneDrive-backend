@@ -1,0 +1,271 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e869cd45-3f39-4fc6-b295-6e69d291afcf",
+  "prevIds": [
+    "634fabee-54b1-4fee-99ee-ee067b627f50"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "trip_messages"
+      ],
+      "writes": [
+        "s|tbl|public.trip_messages",
+        "n|tbl|public.trip_messages",
+        "e|tbl|public.trip_messages",
+        "n|rel|public.trip_messages",
+        "n|type|public.trip_messages",
+        "n|rel|public.trip_messages_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "trip_messages",
+        "trip_messages_trip_idx"
+      ],
+      "writes": [
+        "s|idx|public.trip_messages_trip_idx",
+        "n|idx|public.trip_messages_trip_idx",
+        "e|idx|public.trip_messages_trip_idx",
+        "n|rel|public.trip_messages_trip_idx"
+      ],
+      "reads": [
+        "n|tbl|public.trip_messages",
+        "n|sch|public",
+        "n|col|public.trip_messages.trip_id",
+        "n|col|public.trip_messages.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "trip_messages"
+      ],
+      "writes": [
+        "s|fk|public.trip_messages.trip_messages_trip_id_trips_id_fkey",
+        "n|fk|public.trip_messages.trip_messages_trip_id_trips_id_fkey",
+        "e|fk|public.trip_messages.trip_messages_trip_id_trips_id_fkey",
+        "n|con|public.trip_messages.trip_messages_trip_id_trips_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.trip_messages",
+        "n|sch|public",
+        "n|tbl|public.trips",
+        "n|sch|public",
+        "n|col|public.trip_messages.trip_id",
+        "n|col|public.trips.id",
+        "e|uniqueness|public.trips.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "trip_messages"
+      ],
+      "writes": [
+        "s|fk|public.trip_messages.trip_messages_sender_id_users_id_fkey",
+        "n|fk|public.trip_messages.trip_messages_sender_id_users_id_fkey",
+        "e|fk|public.trip_messages.trip_messages_sender_id_users_id_fkey",
+        "n|con|public.trip_messages.trip_messages_sender_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.trip_messages",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.trip_messages.sender_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "trip_messages",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_messages",
+        "name": "id",
+        "type": "bigserial",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_messages",
+        "name": "trip_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_messages",
+        "name": "sender_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_messages",
+        "name": "sealed",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_messages",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_messages",
+        "name": "trip_messages_trip_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "trip_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_messages",
+        "name": "trip_messages_trip_id_trips_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "trip_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "trips",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_messages",
+        "name": "trip_messages_sender_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "sender_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_messages",
+        "name": "trip_messages_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

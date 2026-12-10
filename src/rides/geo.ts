@@ -37,3 +37,24 @@ export function within(
     lte(distanceKm(latCol, lngCol, lat, lng), km),
   )!;
 }
+
+/** Great-circle distance in km, in JS (for a few rows already loaded). */
+export function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+// Islamabad/Rawalpindi city traffic; roads are ~1.4x the straight line.
+const CITY_KMH = { car: 22, bike: 26 } as const;
+const ROAD_FACTOR = 1.4;
+
+/**
+ * Rough minutes for a driver to reach the pickup, shown on offers (spec 2.1: "arrival time").
+ * shortcut: straight line x 1.4 at city speed, no routing call per offer; use Valhalla if riders find it off.
+ */
+export function arrivalMinutes(km: number, vehicle: keyof typeof CITY_KMH) {
+  return Math.max(1, Math.ceil(((km * ROAD_FACTOR) / CITY_KMH[vehicle]) * 60));
+}

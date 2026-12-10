@@ -38,6 +38,7 @@ export const locationSchema = z.strictObject({
 export type DriverLocation = z.infer<typeof locationSchema>;
 
 export const offerSchema = z.strictObject({ amount: fare });
+export const fareSchema = z.strictObject({ offeredFare: fare });
 
 export const TRIP_ACTIONS = [
   'arrive',
@@ -49,3 +50,9 @@ export const TRIP_ACTIONS = [
 export const tripActionSchema = z.enum(TRIP_ACTIONS);
 
 export const idSchema = z.uuid();
+
+export const historySchema = z.strictObject({
+  as: z.enum(['rider', 'driver']), // the app's mode: trips taken, or trips driven
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+});
+export type HistoryQuery = z.infer<typeof historySchema>;
