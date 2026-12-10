@@ -1,0 +1,204 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnsupportedMediaTypeException,
+} from '@nestjs/common';
+import { InjectDrizzle } from '@nestjs/drizzle';
+import { and, asc, count, eq, gt, inArray, max } from 'drizzle-orm';
+import { FieldCipher } from '../common/field-cipher.js';
+import { isUniqueViolation, type Database } from '../db/database.js';
+import { auditLog, DOCUMENT_TYPES, driverApplications, driverDocuments, fakeGpsFlags } from '../db/schema.js';
+import { detectContentType, DocumentStorage } from './document-storage.js';
+import type { ApplicationDetails } from './driver-registration.schemas.js';
+import { PushService } from '../push/push.js';
+
+type Application = typeof driverApplications.$inferSelect;
+type DocumentType = (typeof DOCUMENT_TYPES)[number];
+type Reviewer = { id: string; ip: string | undefined };
+
+const EDITABLE = ['draft', 'rejected'] as const;
+const PAGE_SIZE = 50;
+
+@Injectable()
+export class DriverRegistrationService {
+  constructor(
+    @InjectDrizzle() private readonly db: Database,
+    private readonly cipher: FieldCipher,
+    private readonly storage: DocumentStorage,
+    private readonly push: PushService,
+  ) {}
+
+  // ---- Driver side ----
+
+  async get(userId: string) {
+    const [application] = await this.db.select().from(driverApplications).where(eq(driverApplications.userId, userId));
+    const documents = await this.documents(userId);
+    return {
+      application: application ? this.publicView(application) : null,
+      documents,
+      missingDocuments: DOCUMENT_TYPES.filter((t) => !documents.some((d) => d.type === t)),
+    };
+  }
+
+  /** Create or edit the application. Editing a rejected one puts it back to draft. */
+  async saveDetails(userId: string, { cnic, recordingConsent: _consent, ...details }: ApplicationDetails) {
+    const now = new Date();
+    const values = {
+      ...details,
+      cnicEncrypted: this.cipher.encrypt(cnic),
+      cnicHash: this.cipher.hash(cnic),
+      recordingConsentAt: now,
+      status: 'draft' as const,
+      rejectionReason: null,
+      updatedAt: now,
+    };
+    let row: Application | undefined;
+    try {
+      [row] = await this.db
+        .insert(driverApplications)
+        .values({ userId, ...values })
+        .onConflictDoUpdate({
+          target: driverApplications.userId,
+          set: values,
+          setWhere: inArray(driverApplications.status, EDITABLE),
+        })
+        .returning();
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictException('This CNIC is already registered');
+      throw error;
+    }
+    if (!row) throw new ConflictException('Application is under review or already approved');
+    return this.publicView(row);
+  }
+
+  async uploadDocument(userId: string, type: DocumentType, file: Express.Multer.File | undefined) {
+    if (!file) throw new BadRequestException('file is required');
+    const contentType = detectContentType(file.buffer);
+    if (!contentType) throw new UnsupportedMediaTypeException('Only JPEG, PNG or PDF files are accepted');
+
+    const [application] = await this.db
+      .select({ status: driverApplications.status })
+      .from(driverApplications)
+      .where(eq(driverApplications.userId, userId));
+    if (application && !(EDITABLE as readonly string[]).includes(application.status)) {
+      throw new ConflictException('Application is under review or already approved');
+    }
+
+    const storageKey = `drivers/${userId}/${type}`; // server-chosen key: re-upload replaces, no client path input
+    await this.storage.put(storageKey, file.buffer, contentType);
+    const doc = { storageKey, contentType, sizeBytes: file.size, uploadedAt: new Date() };
+    await this.db
+      .insert(driverDocuments)
+      .values({ userId, type, ...doc })
+      .onConflictDoUpdate({ target: [driverDocuments.userId, driverDocuments.type], set: doc });
+    return { type, contentType, sizeBytes: doc.sizeBytes, uploadedAt: doc.uploadedAt };
+  }
+
+  async submit(userId: string) {
+    const documents = await this.documents(userId);
+    const missing = DOCUMENT_TYPES.filter((t) => !documents.some((d) => d.type === t));
+    if (missing.length) throw new BadRequestException(`Missing documents: ${missing.join(', ')}`);
+
+    const now = new Date();
+    const [row] = await this.db
+      .update(driverApplications)
+      .set({ status: 'submitted', submittedAt: now, updatedAt: now })
+      .where(and(eq(driverApplications.userId, userId), eq(driverApplications.status, 'draft')))
+      .returning();
+    if (!row) throw new ConflictException('No draft application to submit');
+    return this.publicView(row);
+  }
+
+  // ---- Staff side ----
+
+  list(status: Application['status'], page: number) {
+    return this.db
+      .select({
+        userId: driverApplications.userId,
+        fullName: driverApplications.fullName,
+        vehicleType: driverApplications.vehicleType,
+        gender: driverApplications.gender,
+        status: driverApplications.status,
+        submittedAt: driverApplications.submittedAt,
+      })
+      .from(driverApplications)
+      .where(eq(driverApplications.status, status))
+      .orderBy(asc(driverApplications.submittedAt), asc(driverApplications.userId))
+      .limit(PAGE_SIZE)
+      .offset((page - 1) * PAGE_SIZE);
+  }
+
+  /** Full record with the CNIC in clear and document links. Every view is audit-logged. */
+  async review(reviewer: Reviewer, userId: string) {
+    const [application] = await this.db.select().from(driverApplications).where(eq(driverApplications.userId, userId));
+    if (!application) throw new NotFoundException();
+    const documents = await this.db.select().from(driverDocuments).where(eq(driverDocuments.userId, userId));
+    await this.audit(this.db, reviewer, 'driver_application.view', userId);
+    const [gps] = await this.db
+      .select({ count: count(), lastAt: max(fakeGpsFlags.at) })
+      .from(fakeGpsFlags)
+      .where(and(eq(fakeGpsFlags.driverId, userId), gt(fakeGpsFlags.at, new Date(Date.now() - 30 * 86_400_000))));
+    const { cnicEncrypted, cnicHash: _, ...rest } = application;
+    return {
+      ...rest,
+      fakeGpsLast30Days: gps,
+      cnic: this.cipher.decrypt(cnicEncrypted),
+      documents: await Promise.all(
+        documents.map(async ({ storageKey, userId: _u, ...d }) => ({ ...d, url: await this.storage.signedUrl(storageKey) })),
+      ),
+    };
+  }
+
+  approve(reviewer: Reviewer, userId: string) {
+    return this.decide(reviewer, userId, { status: 'approved', rejectionReason: null });
+  }
+
+  reject(reviewer: Reviewer, userId: string, reason: string) {
+    return this.decide(reviewer, userId, { status: 'rejected', rejectionReason: reason });
+  }
+
+  private async decide(
+    reviewer: Reviewer,
+    userId: string,
+    decision: { status: 'approved' | 'rejected'; rejectionReason: string | null },
+  ) {
+    if (reviewer.id === userId) throw new ForbiddenException('Staff cannot review their own application');
+    const view = await this.db.transaction(async (tx) => {
+      const now = new Date();
+      const [row] = await tx
+        .update(driverApplications)
+        .set({ ...decision, reviewedBy: reviewer.id, reviewedAt: now, updatedAt: now })
+        .where(and(eq(driverApplications.userId, userId), eq(driverApplications.status, 'submitted')))
+        .returning();
+      if (!row) throw new ConflictException('Only a submitted application can be reviewed');
+      await this.audit(tx, reviewer, `driver_application.${decision.status}`, userId);
+      return this.publicView(row);
+    });
+    void this.push.event([userId], `driver.${decision.status}`, {});
+    return view;
+  }
+
+  private audit(db: Pick<Database, 'insert'>, reviewer: Reviewer, action: string, userId: string) {
+    return db.insert(auditLog).values({ actorId: reviewer.id, action, target: `driver:${userId}`, ip: reviewer.ip });
+  }
+
+  private documents(userId: string) {
+    return this.db
+      .select({
+        type: driverDocuments.type,
+        contentType: driverDocuments.contentType,
+        sizeBytes: driverDocuments.sizeBytes,
+        uploadedAt: driverDocuments.uploadedAt,
+      })
+      .from(driverDocuments)
+      .where(eq(driverDocuments.userId, userId));
+  }
+
+  /** What the driver sees: CNIC masked to its last 4 digits, no hashes or reviewer ids. */
+  private publicView({ cnicEncrypted, cnicHash: _h, reviewedBy: _r, ...rest }: Application) {
+    return { ...rest, cnicMasked: `*********${this.cipher.decrypt(cnicEncrypted).slice(-4)}` };
+  }
+}

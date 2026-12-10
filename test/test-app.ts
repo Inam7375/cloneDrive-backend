@@ -1,0 +1,175 @@
+import { randomBytes, randomInt } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { TokenService } from '@nestjs/authentication';
+import { getDrizzleToken } from '@nestjs/drizzle';
+import { ThrottlerGuard } from '@nestjs/throttler';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { migrate } from 'drizzle-orm/pglite/migrator';
+import { configureApp } from '../src/app.setup.js';
+import { SmsSender } from '../src/auth/sms-sender.js';
+import { driverApplications, users } from '../src/db/schema.js';
+import { DocumentStorage } from '../src/drivers/document-storage.js';
+import {
+  IntegrityDecoder,
+  IntegrityService,
+  IntegrityUnavailable,
+  type IntegrityPayload,
+} from '../src/integrity/integrity.js';
+import { LiveKit } from '../src/sos/livekit.js';
+import { PushSender, type PushMessage } from '../src/push/push.js';
+
+Object.assign(process.env, {
+  DATABASE_URL: 'postgres://unused:unused@localhost:5432/unused',
+  JWT_SECRET: randomBytes(32).toString('hex'),
+  FIELD_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+  R2_ENDPOINT: 'https://r2.test',
+  R2_BUCKET: 'test',
+  R2_ACCESS_KEY_ID: 'test',
+  R2_SECRET_ACCESS_KEY: 'test',
+  PAYMENT_WEBHOOK_SECRET: randomBytes(32).toString('hex'),
+  TRACKING_BASE_URL: 'https://track.test',
+  VALHALLA_URL: 'http://valhalla.test:8002',
+  PHOTON_URL: 'http://photon.test:2322',
+});
+
+export async function migratedDb() {
+  const db = drizzle({ client: new PGlite() });
+  await migrate(db, { migrationsFolder: 'drizzle' });
+  return db;
+}
+
+/** The real AppModule on PGlite, with fake R2 and SMS, and rate limits off (OTP's own per-phone limits stay on). */
+export async function createTestApp() {
+  const db = await migratedDb();
+  const stored = new Map<string, Buffer>();
+  const sms: { phone: string; message: string }[] = [];
+  // Per SOS room: is the driver's video live? Unset = no (not streaming); null = LiveKit unreachable.
+  const video = new Map<string, boolean | null>();
+  const recording = new Set<string>(); // rooms with a server recording running
+  const pushes: { token: string; message: PushMessage }[] = [];
+  const { AppModule } = await import('../src/app.module.js'); // after the env is set
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(getDrizzleToken())
+    .useValue(db)
+    .overrideProvider(DocumentStorage)
+    .useValue({
+      put: async (key: string, body: Buffer) => void stored.set(key, body),
+      signedUrl: async (key: string) => `https://r2.test/${key}?signed`,
+      uploadUrl: async (key: string) => `https://r2.test/${key}?upload`,
+      remove: async (key: string) => void stored.delete(key),
+    })
+    .overrideProvider(LiveKit)
+    .useValue({
+      url: 'wss://livekit.test',
+      token: async (room: string, identity: string, grant: string) =>
+        `${grant}:${room}:${identity}`,
+      isPublishingVideo: async (room: string) =>
+        video.has(room) ? video.get(room)! : false,
+      isRecording: async (room: string) => recording.has(room),
+      startRecording: async (room: string) => !!recording.add(room),
+    })
+    .overrideProvider(SmsSender)
+    .useValue({
+      send: async (phone: string, message: string) =>
+        void sms.push({ phone, message }),
+    })
+    .overrideProvider(PushSender)
+    .useValue({
+      // Tokens starting 'stale' are dead at FCM; 'down' means FCM is unreachable.
+      send: async (token: string, message: PushMessage) => {
+        if (token.startsWith('down')) throw new Error('fcm down');
+        if (token.startsWith('stale')) return 'stale';
+        pushes.push({ token, message });
+        return 'sent';
+      },
+    })
+    .overrideProvider(IntegrityDecoder)
+    .useValue({
+      // Test tokens are the verdict itself (see deviceToken); 'invalid' = Google rejects it, 'down' = Google unreachable.
+      // Like Google, a token from another app than the one asked about doesn't decode.
+      decode: async (token: string, packageName: string) => {
+        if (token === 'down') throw new IntegrityUnavailable('down');
+        if (token === 'invalid') return null;
+        const p = JSON.parse(
+          Buffer.from(token, 'base64url').toString(),
+        ) as IntegrityPayload;
+        return p.requestDetails?.requestPackageName === packageName ? p : null;
+      },
+    })
+    .overrideProvider(ThrottlerGuard)
+    .useValue({ canActivate: () => true })
+    .compile();
+  const app: INestApplication = moduleRef.createNestApplication({
+    rawBody: true,
+  });
+  configureApp(app);
+  await app.init();
+  return { app, db, stored, sms, video, recording, pushes };
+}
+
+type TestDb = Awaited<ReturnType<typeof migratedDb>>;
+
+/** A user straight in the database, with a bearer token: no OTP round trip. */
+export async function makeUser(
+  app: INestApplication,
+  db: TestDb,
+  role: 'user' | 'ops' | 'admin' = 'user',
+) {
+  const [user] = await db
+    .insert(users)
+    .values({ phone: `+923${randomInt(100_000_000, 999_999_999)}`, role })
+    .returning();
+  const { accessToken } = await app.get(TokenService).issue(user.id);
+  return { id: user.id, token: accessToken, auth: `Bearer ${accessToken}` };
+}
+
+/** An approved driver, skipping the document review. */
+export async function makeDriver(
+  app: INestApplication,
+  db: TestDb,
+  opts: { vehicleType?: 'car' | 'bike'; gender?: 'male' | 'female' } = {},
+) {
+  const user = await makeUser(app, db);
+  await db.insert(driverApplications).values({
+    userId: user.id,
+    status: 'approved',
+    vehicleType: opts.vehicleType ?? 'car',
+    gender: opts.gender ?? 'male',
+    fullName: `${opts.gender === 'female' ? 'Ayesha' : 'Bilal'} Test`,
+    cnicEncrypted: 'test',
+    cnicHash: randomBytes(16).toString('hex'),
+    licenseNumber: 'LIC-1',
+    vehiclePlate: 'LEA-1234',
+    vehicleMake: 'Suzuki',
+    vehicleModel: 'Alto',
+    vehicleColor: 'White',
+    vehicleYear: 2020,
+    recordingConsentAt: new Date(),
+  });
+  return user;
+}
+
+/** A Play Integrity token as the fake decoder reads it: a passing verdict for [nonce] from [packageName], with [change] applied. */
+export function deviceToken(
+  nonce: string,
+  change: (p: Required<IntegrityPayload>) => void = () => {},
+  packageName = 'pk.rideapp.ride_app',
+) {
+  const p: Required<IntegrityPayload> = {
+    requestDetails: {
+      requestPackageName: packageName,
+      nonce,
+      timestampMillis: `${Date.now()}`,
+    },
+    appIntegrity: { appRecognitionVerdict: 'PLAY_RECOGNIZED' },
+    deviceIntegrity: { deviceRecognitionVerdict: ['MEETS_DEVICE_INTEGRITY'] },
+  };
+  change(p);
+  return Buffer.from(JSON.stringify(p)).toString('base64url');
+}
+
+/** A passing token for a driver going online. */
+export const deviceOk = (app: INestApplication, user: { id: string }) =>
+  deviceToken(app.get(IntegrityService).nonce(`online:${user.id}`));

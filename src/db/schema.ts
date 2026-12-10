@@ -1,0 +1,417 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigserial,
+  boolean,
+  date,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
+
+export const userRole = pgEnum('user_role', ['user', 'ops', 'admin']);
+
+// shortcut: phone + role only; the OTP auth module adds the rest of the profile.
+export const users = pgTable('users', {
+  id: uuid().primaryKey().defaultRandom(),
+  phone: text().notNull().unique(),
+  role: userRole().notNull().default('user'),
+  createdAt: createdAt(),
+});
+
+export const VEHICLE_TYPES = ['car', 'bike'] as const;
+export const APPLICATION_STATUSES = ['draft', 'submitted', 'approved', 'rejected'] as const;
+export const DOCUMENT_TYPES = [
+  'cnic_front',
+  'cnic_back',
+  'selfie',
+  'driving_license',
+  'vehicle_registration',
+  'vehicle_photo',
+  'police_certificate',
+] as const;
+
+export const vehicleType = pgEnum('vehicle_type', VEHICLE_TYPES);
+export const gender = pgEnum('gender', ['male', 'female']);
+export const applicationStatus = pgEnum('driver_application_status', APPLICATION_STATUSES);
+export const documentType = pgEnum('driver_document_type', DOCUMENT_TYPES);
+
+export const driverApplications = pgTable(
+  'driver_applications',
+  {
+    userId: uuid('user_id').primaryKey().references(() => users.id),
+    status: applicationStatus().notNull().default('draft'),
+    vehicleType: vehicleType('vehicle_type').notNull(),
+    fullName: text('full_name').notNull(),
+    gender: gender().notNull(),
+    cnicEncrypted: text('cnic_encrypted').notNull(),
+    cnicHash: text('cnic_hash').notNull().unique(), // one CNIC, one driver
+    licenseNumber: text('license_number').notNull(),
+    vehiclePlate: text('vehicle_plate').notNull(),
+    vehicleMake: text('vehicle_make').notNull(),
+    vehicleModel: text('vehicle_model').notNull(),
+    vehicleColor: text('vehicle_color').notNull(),
+    vehicleYear: integer('vehicle_year').notNull(),
+    recordingConsentAt: timestamp('recording_consent_at', { withTimezone: true }).notNull(),
+    // Set while suspended pending review (an SOS stream stopped, or an SOS outcome); a suspended driver can't go online.
+    suspendedAt: timestamp('suspended_at', { withTimezone: true }),
+    suspendedReason: text('suspended_reason'),
+    rejectionReason: text('rejection_reason'),
+    reviewedBy: uuid('reviewed_by').references(() => users.id),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('driver_applications_status_idx').on(t.status, t.submittedAt)],
+);
+
+export const driverDocuments = pgTable(
+  'driver_documents',
+  {
+    userId: uuid('user_id').notNull().references(() => users.id),
+    type: documentType().notNull(),
+    storageKey: text('storage_key').notNull(),
+    contentType: text('content_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    uploadedAt: timestamp('uploaded_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.type] })],
+);
+
+// One row per code sent. The code itself is never stored, only its keyed hash.
+export const otpChallenges = pgTable(
+  'otp_challenges',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    phone: text().notNull(),
+    deviceId: text('device_id').notNull(),
+    codeHash: text('code_hash').notNull(),
+    attempts: integer().notNull().default(0),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    ip: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('otp_challenges_phone_idx').on(t.phone, t.createdAt), index('otp_challenges_device_idx').on(t.deviceId, t.createdAt)],
+);
+
+// Refresh tokens for @nestjs/authentication's TokenService. A family = one signed-in device (a session).
+// user_id has no foreign key: the library's store contract tests use ids that are not real users.
+export const refreshTokens = pgTable(
+  'refresh_tokens',
+  {
+    id: text().primaryKey(), // SHA-256 of the token, never the token
+    familyId: text('family_id').notNull(),
+    userId: text('user_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    familyExpiresAt: timestamp('family_expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    claims: jsonb().$type<Record<string, unknown>>(),
+  },
+  (t) => [index('refresh_tokens_family_idx').on(t.familyId), index('refresh_tokens_user_idx').on(t.userId)],
+);
+
+export const revokedRefreshFamilies = pgTable('revoked_refresh_families', {
+  familyId: text('family_id').primaryKey(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ---- Rides ----
+
+// shortcut: locations in Postgres with a distance query; fine for ~1,000 drivers, move to Redis GEO past that.
+export const driverLocations = pgTable(
+  'driver_locations',
+  {
+    driverId: uuid('driver_id').primaryKey().references(() => users.id),
+    lat: doublePrecision().notNull(),
+    lng: doublePrecision().notNull(),
+    online: boolean().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('driver_locations_online_idx').on(t.online, t.lat, t.lng)],
+);
+
+// Fake GPS seen while a driver tried to be online (spec §6: block the driver and flag the account). At most one row a
+// minute per driver; staff see the count when reviewing the driver.
+export const fakeGpsFlags = pgTable(
+  'fake_gps_flags',
+  {
+    id: bigserial({ mode: 'number' }).primaryKey(),
+    driverId: uuid('driver_id').notNull().references(() => users.id),
+    lat: doublePrecision().notNull(), // the faked position, kept as evidence
+    lng: doublePrecision().notNull(),
+    at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('fake_gps_flags_driver_idx').on(t.driverId, t.at)],
+);
+
+export const RIDE_REQUEST_STATUSES = ['open', 'accepted', 'cancelled', 'expired'] as const;
+export const rideRequestStatus = pgEnum('ride_request_status', RIDE_REQUEST_STATUSES);
+
+export const rideRequests = pgTable(
+  'ride_requests',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    riderId: uuid('rider_id').notNull().references(() => users.id),
+    vehicleType: vehicleType('vehicle_type').notNull(),
+    womenOnly: boolean('women_only').notNull().default(false),
+    pickupLat: doublePrecision('pickup_lat').notNull(),
+    pickupLng: doublePrecision('pickup_lng').notNull(),
+    pickupAddress: text('pickup_address').notNull(),
+    dropoffLat: doublePrecision('dropoff_lat').notNull(),
+    dropoffLng: doublePrecision('dropoff_lng').notNull(),
+    dropoffAddress: text('dropoff_address').notNull(),
+    offeredFare: integer('offered_fare').notNull(), // whole PKR
+    status: rideRequestStatus().notNull().default('open'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('ride_requests_open_idx').on(t.status, t.vehicleType, t.pickupLat, t.pickupLng),
+    uniqueIndex('ride_requests_one_open_per_rider').on(t.riderId).where(sql`status = 'open'`),
+  ],
+);
+
+export const offerStatus = pgEnum('ride_offer_status', ['pending', 'accepted', 'rejected']);
+
+export const rideOffers = pgTable(
+  'ride_offers',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    rideRequestId: uuid('ride_request_id').notNull().references(() => rideRequests.id),
+    driverId: uuid('driver_id').notNull().references(() => users.id),
+    amount: integer().notNull(), // whole PKR
+    status: offerStatus().notNull().default('pending'),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('ride_offers_one_per_driver').on(t.rideRequestId, t.driverId)],
+);
+
+export const TRIP_STATUSES = ['driver_assigned', 'driver_arrived', 'in_progress', 'completed', 'cancelled'] as const;
+export const tripStatus = pgEnum('trip_status', TRIP_STATUSES);
+const ACTIVE_TRIP = sql`status IN ('driver_assigned', 'driver_arrived', 'in_progress')`;
+
+export const trips = pgTable(
+  'trips',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    rideRequestId: uuid('ride_request_id').notNull().unique().references(() => rideRequests.id),
+    riderId: uuid('rider_id').notNull().references(() => users.id),
+    driverId: uuid('driver_id').notNull().references(() => users.id),
+    agreedFare: integer('agreed_fare').notNull(), // whole PKR, paid in cash
+    status: tripStatus().notNull().default('driver_assigned'),
+    cancelledBy: uuid('cancelled_by').references(() => users.id),
+    riderConfirmedEnd: boolean('rider_confirmed_end').notNull().default(false),
+    arrivedAt: timestamp('arrived_at', { withTimezone: true }),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // The database guarantees one active trip per driver and per rider, even under concurrent accepts.
+    uniqueIndex('trips_one_active_per_driver').on(t.driverId).where(ACTIVE_TRIP),
+    uniqueIndex('trips_one_active_per_rider').on(t.riderId).where(ACTIVE_TRIP),
+    index('trips_driver_ended_idx').on(t.driverId, t.endedAt), // daily earnings for the fee engine
+  ],
+);
+
+// ---- Daily driver fee ----
+
+// Tiers change here, not in code. The row with the latest effective_from on or before the shift date applies.
+export const feeConfig = pgTable(
+  'fee_config',
+  {
+    id: bigserial({ mode: 'number' }).primaryKey(),
+    vehicleType: vehicleType('vehicle_type').notNull(),
+    halfThreshold: integer('half_threshold').notNull(),
+    halfFee: integer('half_fee').notNull(),
+    fullThreshold: integer('full_threshold').notNull(),
+    fullFee: integer('full_fee').notNull(),
+    effectiveFrom: date('effective_from', { mode: 'string' }).notNull(),
+  },
+  (t) => [unique('fee_config_vehicle_date').on(t.vehicleType, t.effectiveFrom)],
+);
+
+export const feeBillStatus = pgEnum('fee_bill_status', ['unpaid', 'paid', 'waived']);
+
+export const feeBills = pgTable(
+  'fee_bills',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    driverId: uuid('driver_id').notNull().references(() => users.id),
+    shiftDate: date('shift_date', { mode: 'string' }).notNull(), // the shift starting 04:00 PKT on this date
+    vehicleType: vehicleType('vehicle_type').notNull(),
+    earnings: integer().notNull(),
+    fee: integer().notNull(),
+    billRef: text('bill_ref').notNull().unique(), // the number the driver pays in JazzCash/Easypaisa
+    status: feeBillStatus().notNull().default('unpaid'),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    waivedBy: uuid('waived_by').references(() => users.id),
+    waivedReason: text('waived_reason'),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('fee_bills_one_per_shift').on(t.driverId, t.shiftDate), index('fee_bills_status_idx').on(t.status, t.driverId)],
+);
+
+// Every signed payment notification, kept as received. Unsigned ones are refused and not stored.
+export const paymentEvents = pgTable('payment_events', {
+  id: bigserial({ mode: 'number' }).primaryKey(),
+  provider: text().notNull(),
+  providerTxnId: text('provider_txn_id').notNull().unique(), // a repeated notification is recognised, not re-applied
+  billRef: text('bill_ref').notNull(),
+  amount: integer().notNull(),
+  outcome: text().notNull(), // paid | unknown_bill | amount_mismatch | not_unpaid
+  payload: jsonb().notNull(),
+  receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// One unpaid-fee alert per driver per day.
+export const feeAlerts = pgTable(
+  'fee_alerts',
+  {
+    driverId: uuid('driver_id').notNull().references(() => users.id),
+    alertDate: date('alert_date', { mode: 'string' }).notNull(),
+    unpaidTotal: integer('unpaid_total').notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.driverId, t.alertDate] })],
+);
+
+// ---- Navigation ----
+
+// Suggested-fare rates per vehicle; the row with the latest effective_from on or before today applies. Whole PKR.
+export const fareConfig = pgTable(
+  'fare_config',
+  {
+    id: bigserial({ mode: 'number' }).primaryKey(),
+    vehicleType: vehicleType('vehicle_type').notNull(),
+    base: integer().notNull(),
+    perKm: integer('per_km').notNull(),
+    perMin: integer('per_min').notNull(),
+    minimum: integer().notNull(),
+    effectiveFrom: date('effective_from', { mode: 'string' }).notNull(),
+  },
+  (t) => [unique('fare_config_vehicle_date').on(t.vehicleType, t.effectiveFrom)],
+);
+
+// Local names OpenStreetMap doesn't know ("Faisal Masjid gate 3", "Saddar bus stop"), shown before Photon results.
+export const landmarks = pgTable(
+  'landmarks',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    name: text().notNull(),
+    lat: doublePrecision().notNull(),
+    lng: doublePrecision().notNull(),
+    createdBy: uuid('created_by').notNull().references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('landmarks_name_idx').on(sql`lower(${t.name})`)],
+);
+
+// ---- Emergency (SOS) ----
+
+export const trustedContacts = pgTable(
+  'trusted_contacts',
+  {
+    userId: uuid('user_id').notNull().references(() => users.id),
+    phone: text().notNull(),
+    name: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.phone] })],
+);
+
+export const SOS_STATUSES = ['open', 'accepted', 'closed'] as const;
+export const SOS_OUTCOMES = ['false_alarm', 'warning', 'ban', 'police_case'] as const;
+export const sosStatus = pgEnum('sos_status', SOS_STATUSES);
+export const sosOutcome = pgEnum('sos_outcome', SOS_OUTCOMES);
+
+export const sosIncidents = pgTable(
+  'sos_incidents',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    tripId: uuid('trip_id').notNull().references(() => trips.id),
+    riderId: uuid('rider_id').notNull().references(() => users.id),
+    driverId: uuid('driver_id').notNull().references(() => users.id),
+    triggeredBy: uuid('triggered_by').notNull().references(() => users.id),
+    status: sosStatus().notNull().default('open'),
+    agentId: uuid('agent_id').references(() => users.id),
+    outcome: sosOutcome(),
+    notes: text(),
+    trackTokenHash: text('track_token_hash').notNull().unique(), // SHA-256 of the tracking-link token, never the token
+    driverStreamSeenAt: timestamp('driver_stream_seen_at', { withTimezone: true }), // last time LiveKit showed the driver's video
+    driverSuspendedAt: timestamp('driver_suspended_at', { withTimezone: true }), // auto-suspended because the stream stopped
+    openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+  },
+  (t) => [
+    // Pressing SOS again on the same trip returns the incident already running.
+    uniqueIndex('sos_one_live_per_trip').on(t.tripId).where(sql`status <> 'closed'`),
+    index('sos_status_idx').on(t.status, t.openedAt),
+  ],
+);
+
+export const sosLocations = pgTable(
+  'sos_locations',
+  {
+    id: bigserial({ mode: 'number' }).primaryKey(),
+    incidentId: uuid('incident_id').notNull().references(() => sosIncidents.id),
+    userId: uuid('user_id').notNull().references(() => users.id),
+    lat: doublePrecision().notNull(),
+    lng: doublePrecision().notNull(),
+    at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('sos_locations_incident_idx').on(t.incidentId, t.at)],
+);
+
+export const recordings = pgTable(
+  'recordings',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    incidentId: uuid('incident_id').notNull().references(() => sosIncidents.id),
+    userId: uuid('user_id').notNull().references(() => users.id), // whose phone recorded it
+    r2Key: text('r2_key').notNull().unique(),
+    contentType: text('content_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    legalHold: boolean('legal_hold').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index('recordings_expiry_idx').on(t.legalHold, t.expiresAt)],
+);
+
+// Append-only: a trigger in the migrations refuses UPDATE, DELETE and TRUNCATE.
+export const auditLog = pgTable('audit_log', {
+  id: bigserial({ mode: 'number' }).primaryKey(),
+  actorId: uuid('actor_id').notNull().references(() => users.id),
+  action: text().notNull(),
+  target: text().notNull(),
+  ip: text(),
+  createdAt: createdAt(),
+});
+
+// ---- Push notifications ----
+
+// FCM registration tokens. A token belongs to one app install, so it moves to whoever signs in on that phone.
+export const pushTokens = pgTable(
+  'push_tokens',
+  {
+    token: text().primaryKey(),
+    userId: uuid('user_id').notNull().references(() => users.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('push_tokens_user_idx').on(t.userId, t.updatedAt)],
+);

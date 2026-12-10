@@ -1,0 +1,51 @@
+import { z } from 'zod';
+import { VEHICLE_TYPES } from '../db/schema.js';
+import { SERVICE_AREA } from './geo.js';
+
+const outside = 'is outside the service area (Islamabad and Rawalpindi)';
+const place = z.strictObject({
+  lat: z
+    .number()
+    .min(SERVICE_AREA.minLat, outside)
+    .max(SERVICE_AREA.maxLat, outside),
+  lng: z
+    .number()
+    .min(SERVICE_AREA.minLng, outside)
+    .max(SERVICE_AREA.maxLng, outside),
+  address: z.string().trim().min(3).max(200),
+});
+const fare = z.int().min(50).max(50_000); // whole PKR
+
+export const createRideSchema = z.strictObject({
+  vehicleType: z.enum(VEHICLE_TYPES),
+  womenOnly: z.boolean().default(false),
+  pickup: place,
+  dropoff: place,
+  offeredFare: fare,
+});
+export type CreateRide = z.infer<typeof createRideSchema>;
+
+export const locationSchema = z.strictObject({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  online: z.boolean(),
+  // Android's per-fix flag: a mock-location app supplied this position. A client that lies here is a modified app,
+  // which Play Integrity catches when going online.
+  mocked: z.boolean().default(false),
+  // Needed only when going from offline to online (see RidesService.updateLocation).
+  integrityToken: z.string().min(1).max(10_000).optional(),
+});
+export type DriverLocation = z.infer<typeof locationSchema>;
+
+export const offerSchema = z.strictObject({ amount: fare });
+
+export const TRIP_ACTIONS = [
+  'arrive',
+  'start',
+  'complete',
+  'cancel',
+  'confirm',
+] as const;
+export const tripActionSchema = z.enum(TRIP_ACTIONS);
+
+export const idSchema = z.uuid();

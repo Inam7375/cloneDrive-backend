@@ -1,0 +1,1509 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "0b634db1-a85a-48ca-9efb-35b1999de985",
+  "prevIds": [
+    "6be4caf7-80ea-4572-b151-74c5aa9ca721"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "sos_outcome"
+      ],
+      "writes": [
+        "s|enum|public.sos_outcome",
+        "n|enum|public.sos_outcome",
+        "e|enum|public.sos_outcome",
+        "n|type|public.sos_outcome"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "sos_status"
+      ],
+      "writes": [
+        "s|enum|public.sos_status",
+        "n|enum|public.sos_status",
+        "e|enum|public.sos_status",
+        "n|type|public.sos_status"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "recordings"
+      ],
+      "writes": [
+        "s|tbl|public.recordings",
+        "n|tbl|public.recordings",
+        "e|tbl|public.recordings",
+        "n|rel|public.recordings",
+        "n|type|public.recordings",
+        "n|rel|public.recordings_pkey",
+        "n|rel|public.recordings_r2_key_key"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "sos_incidents"
+      ],
+      "writes": [
+        "s|tbl|public.sos_incidents",
+        "n|tbl|public.sos_incidents",
+        "e|tbl|public.sos_incidents",
+        "n|rel|public.sos_incidents",
+        "n|type|public.sos_incidents",
+        "n|rel|public.sos_incidents_pkey",
+        "n|rel|public.sos_incidents_track_token_hash_key"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.sos_status",
+        "n|enum|public.sos_outcome"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "sos_locations"
+      ],
+      "writes": [
+        "s|tbl|public.sos_locations",
+        "n|tbl|public.sos_locations",
+        "e|tbl|public.sos_locations",
+        "n|rel|public.sos_locations",
+        "n|type|public.sos_locations",
+        "n|rel|public.sos_locations_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "trusted_contacts"
+      ],
+      "writes": [
+        "s|tbl|public.trusted_contacts",
+        "n|tbl|public.trusted_contacts",
+        "e|tbl|public.trusted_contacts",
+        "n|rel|public.trusted_contacts",
+        "n|type|public.trusted_contacts",
+        "n|rel|public.trusted_contacts_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "driver_applications",
+        "suspended_at"
+      ],
+      "writes": [
+        "s|col|public.driver_applications.suspended_at",
+        "n|col|public.driver_applications.suspended_at",
+        "e|col|public.driver_applications.suspended_at"
+      ],
+      "reads": [
+        "n|tbl|public.driver_applications",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "driver_applications",
+        "suspended_reason"
+      ],
+      "writes": [
+        "s|col|public.driver_applications.suspended_reason",
+        "n|col|public.driver_applications.suspended_reason",
+        "e|col|public.driver_applications.suspended_reason"
+      ],
+      "reads": [
+        "n|tbl|public.driver_applications",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "recordings",
+        "recordings_expiry_idx"
+      ],
+      "writes": [
+        "s|idx|public.recordings_expiry_idx",
+        "n|idx|public.recordings_expiry_idx",
+        "e|idx|public.recordings_expiry_idx",
+        "n|rel|public.recordings_expiry_idx"
+      ],
+      "reads": [
+        "n|tbl|public.recordings",
+        "n|sch|public",
+        "n|col|public.recordings.legal_hold",
+        "n|col|public.recordings.expires_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "sos_incidents",
+        "sos_one_live_per_trip"
+      ],
+      "writes": [
+        "s|idx|public.sos_one_live_per_trip",
+        "n|idx|public.sos_one_live_per_trip",
+        "e|idx|public.sos_one_live_per_trip",
+        "n|rel|public.sos_one_live_per_trip"
+      ],
+      "reads": [
+        "n|tbl|public.sos_incidents",
+        "n|sch|public",
+        "n|col|public.sos_incidents.trip_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "sos_incidents",
+        "sos_status_idx"
+      ],
+      "writes": [
+        "s|idx|public.sos_status_idx",
+        "n|idx|public.sos_status_idx",
+        "e|idx|public.sos_status_idx",
+        "n|rel|public.sos_status_idx"
+      ],
+      "reads": [
+        "n|tbl|public.sos_incidents",
+        "n|sch|public",
+        "n|col|public.sos_incidents.status",
+        "n|col|public.sos_incidents.opened_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "sos_locations",
+        "sos_locations_incident_idx"
+      ],
+      "writes": [
+        "s|idx|public.sos_locations_incident_idx",
+        "n|idx|public.sos_locations_incident_idx",
+        "e|idx|public.sos_locations_incident_idx",
+        "n|rel|public.sos_locations_incident_idx"
+      ],
+      "reads": [
+        "n|tbl|public.sos_locations",
+        "n|sch|public",
+        "n|col|public.sos_locations.incident_id",
+        "n|col|public.sos_locations.at"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "recordings"
+      ],
+      "writes": [
+        "s|fk|public.recordings.recordings_incident_id_sos_incidents_id_fkey",
+        "n|fk|public.recordings.recordings_incident_id_sos_incidents_id_fkey",
+        "e|fk|public.recordings.recordings_incident_id_sos_incidents_id_fkey",
+        "n|con|public.recordings.recordings_incident_id_sos_incidents_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.recordings",
+        "n|sch|public",
+        "n|tbl|public.sos_incidents",
+        "n|sch|public",
+        "n|col|public.recordings.incident_id",
+        "n|col|public.sos_incidents.id",
+        "e|uniqueness|public.sos_incidents.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "recordings"
+      ],
+      "writes": [
+        "s|fk|public.recordings.recordings_user_id_users_id_fkey",
+        "n|fk|public.recordings.recordings_user_id_users_id_fkey",
+        "e|fk|public.recordings.recordings_user_id_users_id_fkey",
+        "n|con|public.recordings.recordings_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.recordings",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.recordings.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "sos_incidents"
+      ],
+      "writes": [
+        "s|fk|public.sos_incidents.sos_incidents_trip_id_trips_id_fkey",
+        "n|fk|public.sos_incidents.sos_incidents_trip_id_trips_id_fkey",
+        "e|fk|public.sos_incidents.sos_incidents_trip_id_trips_id_fkey",
+        "n|con|public.sos_incidents.sos_incidents_trip_id_trips_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.sos_incidents",
+        "n|sch|public",
+        "n|tbl|public.trips",
+        "n|sch|public",
+        "n|col|public.sos_incidents.trip_id",
+        "n|col|public.trips.id",
+        "e|uniqueness|public.trips.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "sos_incidents"
+      ],
+      "writes": [
+        "s|fk|public.sos_incidents.sos_incidents_rider_id_users_id_fkey",
+        "n|fk|public.sos_incidents.sos_incidents_rider_id_users_id_fkey",
+        "e|fk|public.sos_incidents.sos_incidents_rider_id_users_id_fkey",
+        "n|con|public.sos_incidents.sos_incidents_rider_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.sos_incidents",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.sos_incidents.rider_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "sos_incidents"
+      ],
+      "writes": [
+        "s|fk|public.sos_incidents.sos_incidents_driver_id_users_id_fkey",
+        "n|fk|public.sos_incidents.sos_incidents_driver_id_users_id_fkey",
+        "e|fk|public.sos_incidents.sos_incidents_driver_id_users_id_fkey",
+        "n|con|public.sos_incidents.sos_incidents_driver_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.sos_incidents",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.sos_incidents.driver_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "sos_incidents"
+      ],
+      "writes": [
+        "s|fk|public.sos_incidents.sos_incidents_triggered_by_users_id_fkey",
+        "n|fk|public.sos_incidents.sos_incidents_triggered_by_users_id_fkey",
+        "e|fk|public.sos_incidents.sos_incidents_triggered_by_users_id_fkey",
+        "n|con|public.sos_incidents.sos_incidents_triggered_by_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.sos_incidents",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.sos_incidents.triggered_by",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "sos_incidents"
+      ],
+      "writes": [
+        "s|fk|public.sos_incidents.sos_incidents_agent_id_users_id_fkey",
+        "n|fk|public.sos_incidents.sos_incidents_agent_id_users_id_fkey",
+        "e|fk|public.sos_incidents.sos_incidents_agent_id_users_id_fkey",
+        "n|con|public.sos_incidents.sos_incidents_agent_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.sos_incidents",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.sos_incidents.agent_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "sos_locations"
+      ],
+      "writes": [
+        "s|fk|public.sos_locations.sos_locations_incident_id_sos_incidents_id_fkey",
+        "n|fk|public.sos_locations.sos_locations_incident_id_sos_incidents_id_fkey",
+        "e|fk|public.sos_locations.sos_locations_incident_id_sos_incidents_id_fkey",
+        "n|con|public.sos_locations.sos_locations_incident_id_sos_incidents_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.sos_locations",
+        "n|sch|public",
+        "n|tbl|public.sos_incidents",
+        "n|sch|public",
+        "n|col|public.sos_locations.incident_id",
+        "n|col|public.sos_incidents.id",
+        "e|uniqueness|public.sos_incidents.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "sos_locations"
+      ],
+      "writes": [
+        "s|fk|public.sos_locations.sos_locations_user_id_users_id_fkey",
+        "n|fk|public.sos_locations.sos_locations_user_id_users_id_fkey",
+        "e|fk|public.sos_locations.sos_locations_user_id_users_id_fkey",
+        "n|con|public.sos_locations.sos_locations_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.sos_locations",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.sos_locations.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "trusted_contacts"
+      ],
+      "writes": [
+        "s|fk|public.trusted_contacts.trusted_contacts_user_id_users_id_fkey",
+        "n|fk|public.trusted_contacts.trusted_contacts_user_id_users_id_fkey",
+        "e|fk|public.trusted_contacts.trusted_contacts_user_id_users_id_fkey",
+        "n|con|public.trusted_contacts.trusted_contacts_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.trusted_contacts",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.trusted_contacts.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "recordings",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "sos_incidents",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "sos_locations",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "trusted_contacts",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "sos_outcome",
+        "values": [
+          "false_alarm",
+          "warning",
+          "ban",
+          "police_case"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "sos_status",
+        "values": [
+          "open",
+          "accepted",
+          "closed"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "driver_applications",
+        "name": "suspended_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "driver_applications",
+        "name": "suspended_reason",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "recordings",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "recordings",
+        "name": "incident_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "recordings",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "recordings",
+        "name": "r2_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "recordings",
+        "name": "content_type",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "recordings",
+        "name": "size_bytes",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "recordings",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "recordings",
+        "name": "legal_hold",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "recordings",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "trip_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "rider_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "driver_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "triggered_by",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "status",
+        "type": "sos_status",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'open'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "agent_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "outcome",
+        "type": "sos_outcome",
+        "typeSchema": "public",
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "notes",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "track_token_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "driver_stream_seen_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "driver_suspended_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "opened_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "accepted_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "closed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_locations",
+        "name": "id",
+        "type": "bigserial",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_locations",
+        "name": "incident_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_locations",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_locations",
+        "name": "lat",
+        "type": "double precision",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_locations",
+        "name": "lng",
+        "type": "double precision",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_locations",
+        "name": "at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trusted_contacts",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trusted_contacts",
+        "name": "phone",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trusted_contacts",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trusted_contacts",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "recordings",
+        "name": "recordings_expiry_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "legal_hold",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "sos_one_live_per_trip",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "trip_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "status <> 'closed'",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "sos_status_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "opened_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_locations",
+        "name": "sos_locations_incident_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "incident_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "recordings",
+        "name": "recordings_incident_id_sos_incidents_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "incident_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "sos_incidents",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "recordings",
+        "name": "recordings_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "sos_incidents_trip_id_trips_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "trip_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "trips",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "sos_incidents_rider_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "rider_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "sos_incidents_driver_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "driver_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "sos_incidents_triggered_by_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "triggered_by"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "sos_incidents_agent_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "agent_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_locations",
+        "name": "sos_locations_incident_id_sos_incidents_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "incident_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "sos_incidents",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_locations",
+        "name": "sos_locations_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trusted_contacts",
+        "name": "trusted_contacts_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trusted_contacts",
+        "name": "trusted_contacts_pkey",
+        "columns": [
+          "user_id",
+          "phone"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "recordings",
+        "name": "recordings_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "sos_incidents_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_locations",
+        "name": "sos_locations_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "recordings",
+        "name": "recordings_r2_key_key",
+        "nameExplicit": false,
+        "columns": [
+          "r2_key"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "sos_incidents_track_token_hash_key",
+        "nameExplicit": false,
+        "columns": [
+          "track_token_hash"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    }
+  ]
+}
