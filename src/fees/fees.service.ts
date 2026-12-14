@@ -1,6 +1,6 @@
-import { ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { SmsSender } from '../auth/sms-sender.js';
 import type { Database } from '../db/database.js';
@@ -84,7 +84,8 @@ export class FeesService {
         phone: users.phone,
         total: sql<number>`sum(${feeBills.fee})`.mapWith(Number),
         count: sql<number>`count(*)`.mapWith(Number),
-        oldest: sql<Date>`min(${feeBills.createdAt})`.mapWith(feeBills.createdAt),
+        // the earliest block date: created + 7 days, or the extension finance gave
+        due: sql<Date>`min(greatest(least(${feeBills.createdAt}, ${now}) + make_interval(days => ${BLOCK_AFTER_DAYS}), coalesce(${feeBills.dueExtendedTo}, ${feeBills.createdAt})))`.mapWith(feeBills.createdAt),
         refs: sql<string>`string_agg(${feeBills.billRef}, ', ' ORDER BY ${feeBills.shiftDate})`,
       })
       .from(feeBills)
@@ -101,7 +102,7 @@ export class FeesService {
         .returning({ driverId: feeAlerts.driverId });
       if (!first.length) continue; // already alerted today
 
-      const daysLeft = blocksInDays(d.oldest, now);
+      const daysLeft = blocksInDays(d.due.getTime(), now);
       const when = daysLeft > 0 ? `You can't go online if it stays unpaid ${daysLeft} more day(s).` : 'You cannot go online until it is paid.';
       const message = `Fee due: PKR ${d.total} for ${d.count} day(s). Pay bill no. ${d.refs} in JazzCash or Easypaisa. ${when}`;
       this.realtime.notify([d.driverId], 'fees.unpaid', { unpaidTotal: d.total, bills: d.count, blocksInDays: daysLeft });
@@ -119,7 +120,7 @@ export class FeesService {
     const [bill] = await this.db
       .select({ id: feeBills.id })
       .from(feeBills)
-      .where(and(eq(feeBills.driverId, driverId), eq(feeBills.status, 'unpaid'), lte(feeBills.createdAt, blockCutoff(now))))
+      .where(and(eq(feeBills.driverId, driverId), overdue(now)))
       .limit(1);
     return !!bill;
   }
@@ -129,7 +130,7 @@ export class FeesService {
     const blocked = this.db
       .select({ driverId: feeBills.driverId })
       .from(feeBills)
-      .where(and(eq(feeBills.status, 'unpaid'), lte(feeBills.createdAt, blockCutoff(now))));
+      .where(overdue(now));
     const offline = await this.db
       .update(driverLocations)
       .set({ online: false })
@@ -154,11 +155,18 @@ export class FeesService {
       .where(and(eq(trips.driverId, driverId), eq(trips.status, 'completed'), gte(trips.endedAt, start)));
     const tiers = (await this.tiersFor(shiftDate))[driver.vehicleType];
     const unpaidBills = await this.db
-      .select({ id: feeBills.id, shiftDate: feeBills.shiftDate, fee: feeBills.fee, billRef: feeBills.billRef, createdAt: feeBills.createdAt })
+      .select({
+        id: feeBills.id,
+        shiftDate: feeBills.shiftDate,
+        fee: feeBills.fee,
+        billRef: feeBills.billRef,
+        createdAt: feeBills.createdAt,
+        dueExtendedTo: feeBills.dueExtendedTo,
+      })
       .from(feeBills)
       .where(and(eq(feeBills.driverId, driverId), eq(feeBills.status, 'unpaid')))
       .orderBy(asc(feeBills.shiftDate));
-    const daysLeft = unpaidBills.length ? blocksInDays(unpaidBills[0].createdAt, now) : null;
+    const daysLeft = unpaidBills.length ? blocksInDays(Math.min(...unpaidBills.map((b) => dueAt(b, now))), now) : null;
 
     return {
       shiftDate,
@@ -209,14 +217,87 @@ export class FeesService {
 
   // ---- Staff ----
 
-  listBills(status: 'unpaid' | 'paid' | 'waived', page: number) {
-    return this.db
-      .select()
+  /** Bills with the driver's name and when each blocks (or blocked) them; `phone` narrows to one driver. */
+  async listBills(status: 'unpaid' | 'paid' | 'waived', page: number, phone?: string, now = new Date()) {
+    const rows = await this.db
+      .select({ bill: feeBills, driverName: driverApplications.fullName })
       .from(feeBills)
-      .where(eq(feeBills.status, status))
+      .innerJoin(driverApplications, eq(driverApplications.userId, feeBills.driverId))
+      .innerJoin(users, eq(users.id, feeBills.driverId))
+      .where(and(eq(feeBills.status, status), phone ? eq(users.phone, phone) : undefined))
       .orderBy(asc(feeBills.shiftDate), asc(feeBills.id))
       .limit(50)
       .offset((page - 1) * 50);
+    return rows.map(({ bill, driverName }) => {
+      const due = dueAt(bill, now);
+      return { ...bill, driverName, dueAt: new Date(due), blocking: bill.status === 'unpaid' && due <= now.getTime() };
+    });
+  }
+
+  /** Pushes a bill's block date out (spec 2.3), at most 30 days from now. Audit-logged with the reason. */
+  async extend(staff: { id: string; ip: string | undefined }, billId: string, until: Date, reason: string, now = new Date()) {
+    if (until.getTime() <= now.getTime() || until.getTime() > now.getTime() + 30 * DAY_MS) {
+      throw new BadRequestException('Pick a time in the next 30 days');
+    }
+    return this.db.transaction(async (tx) => {
+      const [current] = await tx.select().from(feeBills).where(eq(feeBills.id, billId));
+      if (!current || current.status !== 'unpaid' || current.driverId === staff.id) {
+        throw new ConflictException('Only an unpaid bill of another driver can be extended');
+      }
+      if (until.getTime() <= dueAt(current, now)) throw new BadRequestException('The new date must be later than the current one');
+      const [bill] = await tx
+        .update(feeBills)
+        .set({ dueExtendedTo: until })
+        .where(and(eq(feeBills.id, billId), eq(feeBills.status, 'unpaid')))
+        .returning();
+      if (!bill) throw new ConflictException('Only an unpaid bill of another driver can be extended');
+      await tx.insert(auditLog).values({
+        actorId: staff.id,
+        action: 'fee_bill.extended',
+        target: `fee_bill:${billId}`,
+        details: `to ${until.toISOString()}: ${reason}`,
+        ip: staff.ip,
+      });
+      return { ...bill, dueAt: new Date(dueAt(bill, now)) };
+    });
+  }
+
+  /** Payment notices as received (newest first), for disputes. The raw payload stays out of the list. */
+  payments(outcome: string | undefined, billRef: string | undefined, page: number) {
+    return this.db
+      .select({
+        id: paymentEvents.id,
+        provider: paymentEvents.provider,
+        providerTxnId: paymentEvents.providerTxnId,
+        billRef: paymentEvents.billRef,
+        amount: paymentEvents.amount,
+        outcome: paymentEvents.outcome,
+        receivedAt: paymentEvents.receivedAt,
+      })
+      .from(paymentEvents)
+      .where(and(outcome ? eq(paymentEvents.outcome, outcome) : undefined, billRef ? eq(paymentEvents.billRef, billRef) : undefined))
+      .orderBy(desc(paymentEvents.receivedAt), desc(paymentEvents.id))
+      .limit(50)
+      .offset((page - 1) * 50);
+  }
+
+  /** Per shift day and vehicle: fees billed, paid, waived and still unpaid (whole PKR). */
+  revenue(from: string, to: string) {
+    const sumWhere = (status: string) => sql<number>`coalesce(sum(${feeBills.fee}) filter (where ${feeBills.status} = ${status}), 0)`.mapWith(Number);
+    return this.db
+      .select({
+        shiftDate: feeBills.shiftDate,
+        vehicleType: feeBills.vehicleType,
+        bills: sql<number>`count(*)`.mapWith(Number),
+        billed: sql<number>`coalesce(sum(${feeBills.fee}), 0)`.mapWith(Number),
+        paid: sumWhere('paid'),
+        waived: sumWhere('waived'),
+        unpaid: sumWhere('unpaid'),
+      })
+      .from(feeBills)
+      .where(and(gte(feeBills.shiftDate, from), lte(feeBills.shiftDate, to)))
+      .groupBy(feeBills.shiftDate, feeBills.vehicleType)
+      .orderBy(asc(feeBills.shiftDate), asc(feeBills.vehicleType));
   }
 
   async waive(staff: { id: string; ip: string | undefined }, billId: string, reason: string) {
@@ -227,7 +308,7 @@ export class FeesService {
         .where(and(eq(feeBills.id, billId), eq(feeBills.status, 'unpaid'), sql`${feeBills.driverId} <> ${staff.id}`))
         .returning();
       if (!bill) throw new ConflictException('Only an unpaid bill of another driver can be waived');
-      await tx.insert(auditLog).values({ actorId: staff.id, action: 'fee_bill.waived', target: `fee_bill:${billId}`, ip: staff.ip });
+      await tx.insert(auditLog).values({ actorId: staff.id, action: 'fee_bill.waived', target: `fee_bill:${billId}`, details: reason, ip: staff.ip });
       return bill;
     });
   }
@@ -247,12 +328,24 @@ export class FeesService {
   }
 }
 
-function blockCutoff(now: Date) {
-  return new Date(now.getTime() - BLOCK_AFTER_DAYS * DAY_MS);
+/** Unpaid and past its block date: 7 days after it was created, or later if finance extended it. */
+function overdue(now: Date) {
+  return and(
+    eq(feeBills.status, 'unpaid'),
+    lte(feeBills.createdAt, new Date(now.getTime() - BLOCK_AFTER_DAYS * DAY_MS)),
+    or(isNull(feeBills.dueExtendedTo), lte(feeBills.dueExtendedTo, now)),
+  )!;
 }
 
-/** Whole days left before the oldest unpaid bill blocks the driver; 0 or less means blocked. */
-function blocksInDays(oldestUnpaid: Date, now: Date) {
-  // max(0): a bill created a moment after `now` was read must not count as "-1 days old".
-  return BLOCK_AFTER_DAYS - Math.floor(Math.max(0, now.getTime() - oldestUnpaid.getTime()) / DAY_MS);
+/** When this bill starts blocking the driver, in epoch ms. */
+export function dueAt(bill: { createdAt: Date; dueExtendedTo: Date | null }, now = new Date()) {
+  // min(now): a bill created a moment after `now` was read must not count as due later than 7 days.
+  const base = Math.min(bill.createdAt.getTime(), now.getTime()) + BLOCK_AFTER_DAYS * DAY_MS;
+  return Math.max(base, bill.dueExtendedTo?.getTime() ?? 0);
+}
+
+/** Whole days left before the earliest due bill blocks the driver; 0 means blocked. */
+function blocksInDays(due: number, now: Date) {
+  const ms = due - now.getTime();
+  return ms <= 0 ? 0 : Math.ceil(ms / DAY_MS);
 }

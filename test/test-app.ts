@@ -1,7 +1,7 @@
-import { randomBytes, randomInt } from 'node:crypto';
+import { createHmac, randomBytes, randomInt } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { TokenService } from '@nestjs/authentication';
+import { SessionService, TokenService } from '@nestjs/authentication';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { PGlite } from '@electric-sql/pglite';
@@ -9,6 +9,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { configureApp } from '../src/app.setup.js';
 import { SmsSender } from '../src/auth/sms-sender.js';
+import type { StaffRole } from '../src/auth/auth.js';
 import { driverApplications, users } from '../src/db/schema.js';
 import { DocumentStorage } from '../src/drivers/document-storage.js';
 import {
@@ -29,6 +30,8 @@ Object.assign(process.env, {
   R2_ACCESS_KEY_ID: 'test',
   R2_SECRET_ACCESS_KEY: 'test',
   PAYMENT_WEBHOOK_SECRET: randomBytes(32).toString('hex'),
+  MFA_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
+  DASHBOARD_ORIGIN: 'https://admin.test',
   TRACKING_BASE_URL: 'https://track.test',
   VALHALLA_URL: 'http://valhalla.test:8002',
   PHOTON_URL: 'http://photon.test:2322',
@@ -116,17 +119,32 @@ type TestDb = Awaited<ReturnType<typeof migratedDb>>;
 export async function makeUser(
   app: INestApplication,
   db: TestDb,
-  role: 'user' | 'ops' | 'admin' = 'user',
+  role: 'user' | StaffRole = 'user',
 ) {
   const [user] = await db
     .insert(users)
     .values({ phone: `+923${randomInt(100_000_000, 999_999_999)}`, role })
     .returning();
   const { accessToken } = await app.get(TokenService).issue(user.id);
-  return { id: user.id, token: accessToken, auth: `Bearer ${accessToken}` };
+  return {
+    id: user.id,
+    phone: user.phone,
+    token: accessToken,
+    auth: `Bearer ${accessToken}`,
+    /** Dashboard headers (staff only reach admin routes this way): `.set(staff.dash)`. */
+    dash: role === 'user' ? ({} as Record<string, string>) : await dashboardHeaders(app, user.id),
+  };
 }
 
-/** An approved driver, skipping the document review. */
+/**
+ * A dashboard session that already passed the authenticator step, as headers for supertest. The real sign-in
+ * flow (SMS code + authenticator code) is covered in staff-auth.e2e-spec.ts.
+ */
+export async function dashboardHeaders(app: INestApplication, userId: string) {
+  const { cookie } = await app.get(SessionService).create(userId, { mfa: 'verified' });
+  return { cookie: cookie.split(';')[0], origin: 'https://admin.test' } as Record<string, string>;
+}
+
 /** A structurally valid JPEG (SOI, JFIF, scan) with random pixels: uploads parse it to strip metadata. */
 export const TEST_JPEG = Buffer.concat([
   Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]),
@@ -136,6 +154,7 @@ export const TEST_JPEG = Buffer.concat([
   Buffer.from([0xff, 0xd9]),
 ]);
 
+/** An approved driver, skipping the document review. */
 export async function makeDriver(
   app: INestApplication,
   db: TestDb,
@@ -183,3 +202,16 @@ export function deviceToken(
 /** A passing token for a driver going online. */
 export const deviceOk = (app: INestApplication, user: { id: string }) =>
   deviceToken(app.get(IntegrityService).nonce(`online:${user.id}`));
+
+/** RFC 6238 code for a base32 secret, `steps` periods from now (the authenticator app's side). */
+export function totp(secret: string, steps = 0) {
+  let bits = '';
+  for (const c of secret.replace(/=+$/, '')) bits += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0');
+  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + steps));
+  const h = createHmac('sha1', key).update(counter).digest();
+  const o = h[19] & 0xf;
+  return ((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).toString().padStart(6, '0');
+}
+

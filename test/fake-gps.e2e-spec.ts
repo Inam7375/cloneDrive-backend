@@ -65,7 +65,7 @@ describe('Fake GPS (e2e)', () => {
       .where(eq(driverApplications.userId, d.id));
     await beat(d.auth, { ...FAKE, online: true, mocked: true }).expect(403);
     const ops = await makeUser(app, t.db, 'ops');
-    const res = await http().get(`/admin/driver-applications/${d.id}`).set('authorization', ops.auth).expect(200);
+    const res = await http().get(`/admin/driver-applications/${d.id}`).set(ops.dash).expect(200);
     expect(res.body.fakeGpsLast30Days.count).toBe(1);
     expect(res.body.fakeGpsLast30Days.lastAt).toBeTruthy();
   });

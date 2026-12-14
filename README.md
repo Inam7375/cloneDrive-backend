@@ -184,6 +184,66 @@ Phone accepted as `03XXXXXXXXX`, `923XXXXXXXXX` or `+923XXXXXXXXX`; stored as `+
 
 Security: code stored only as a keyed hash; works once, only on the device that asked, 5 guesses max; 1 code a minute and 5 an hour per number, 10 an hour per device; reusing a spent refresh token revokes that device's whole session. The dev SMS sender logs codes and refuses to start with `NODE_ENV=production`.
 
+### Staff sign-in (web dashboard, `src/auth/staff-auth.*`)
+
+Roles: `safety` (SOS desk), `ops` (drivers, landmarks), `finance` (fee bills), `admin` (everything). Every `/admin/*` route is `@Staff(role)`: only a browser session that passed the authenticator code, only those roles. App bearer tokens never reach them, a staff member's included (their app sign-in is one factor).
+
+| Method | Path | What |
+|---|---|---|
+| POST | `/staff/auth/otp/request` | `{ phone, deviceId }`. SMS code to staff numbers only; same 202 for anyone |
+| POST | `/staff/auth/sign-in` | `{ phone, deviceId, code }`. Sets a pending session cookie (5 min, good for nothing yet). Not set up yet but invited: `{ next: 'enroll', ticket, uri }` (no cookie). Neither: 403 |
+| POST | `/staff/auth/enroll` | `{ ticket, code }`. Confirms the new authenticator (ticket: 10 min, single use, stored hashed), signs in with a verified session, returns 10 recovery codes once |
+| POST | `/staff/auth/mfa` | `{ code }` or `{ recoveryCode }`. Completes sign-in under a new session id; audit-logged |
+| POST | `/staff/auth/sign-out` | Ends this browser's session |
+| GET | `/staff/auth/me` | `{ id, role, name }` |
+
+- Sessions (`staff_sessions`) and authenticators (`mfa_*`) use `@nestjs/authentication`'s session and TOTP services on our Postgres stores (`staff-auth.store.ts`, checked by the library's contract tests). Cookie `__Host-sid`, HttpOnly, Secure; 30 min idle, 12 h absolute. TOTP secrets encrypted with `MFA_ENCRYPTION_KEY`; each code works once; 5 wrong codes lock for 15 min.
+- The cookie is ignored on a POST from another origin than `DASHBOARD_ORIGIN`, and sign-in from another origin is refused (CSRF).
+- Losing the staff role ends the session on the next request.
+- Staff are added by an admin on the dashboard (24-hour invite; the person's first sign-in sets up their authenticator). The very first admin comes from the server: `npm run build && npm run staff -- add +923001234567 admin` prints the authenticator link, asks for a code, and prints 10 recovery codes once. `npm run staff -- remove <phone>` demotes, wipes the authenticator and ends sessions.
+- `TRUST_PROXY` (e.g. `loopback, 10.0.0.0/8`): proxies whose `X-Forwarded-For` is believed, so rate limits and the audit log see the real client IP behind the dashboard and load balancer. Unset = trust none.
+- `GET /admin/sos/events` (safety, admin): Server-Sent Events for the dashboard: `sos.opened`, `sos.location`, `sos.accepted`, `sos.closed`, `sos.stream_lost`, plus `ready` and a `ping` every 25 s. The session is re-checked every 30 s without sliding its idle timeout, and the stream ends when it's gone or the role is lost; it also ends after 10 minutes (the browser reconnects through the guard) and on shutdown. In-process only, like the socket rooms.
+- `GET /admin/sos/:id/live`: status and trail for the open incident page to refresh; not audit-logged per call (opening the incident is).
+
+### Ops and finance staff API (`src/admin/ops.ts`, `src/fees`)
+
+All `@Staff(...)`: dashboard session with the authenticator step. Every action that needs a reason stores it in `audit_log.details`.
+
+| Role | Method | Path | What |
+|---|---|---|---|
+| ops | GET | `/admin/trips?status&phone&from&to&page` | Newest first, 50 a page. Phone = rider's or driver's (exact). Dates are Pakistan days. No phones in the list |
+| ops | GET | `/admin/trips/:id` | Everything: both phones, car, times, rating, reports, decrypted chat, SOS incidents. Audit-logged (`trip.viewed`) |
+| ops | GET | `/admin/reports?status=open\|closed&page` | "Report a problem" queue, oldest open first; `by` is rider or driver |
+| ops | POST | `/admin/reports/:id/close` | `{ resolution }` (5-2000 chars). 409 if already closed |
+| ops | POST | `/admin/drivers/:id/suspend` | `{ reason }`. Offline at once, no going online, off ride requests; push to the driver |
+| ops | POST | `/admin/drivers/:id/unsuspend` | `{ reason }`. Lifts any suspension (staff's, or the SOS video rule after review). 409 if not suspended |
+| finance | GET | `/admin/fee-bills?status&phone&page` | Bills with the driver's name, `dueAt` (when it blocks) and `blocking` |
+| finance | POST | `/admin/fee-bills/:id/extend` | `{ until (ISO time), reason }`. Within 30 days, later than the current block date |
+| finance | POST | `/admin/fee-bills/:id/waive` | `{ reason }` |
+| finance | GET | `/admin/payments?outcome&billRef&page` | Payment notices, newest first; raw payload left out |
+| finance | GET | `/admin/revenue?from&to` | Per shift day and vehicle: bills, billed, paid, waived, unpaid. At most 92 days |
+
+Staff can't suspend, unsuspend, waive or extend for their own driver account. A bill's block date is `created + 7 days`, or `due_extended_to` when finance set one (`isBlocked`, the daily job, alerts and the driver's fee screen all use it).
+
+### Admin API (`src/admin/settings.ts`, `staff.ts`, `audit.ts`)
+
+All `@Staff()` with no role: admins only.
+
+| Method | Path | What |
+|---|---|---|
+| GET | `/admin/settings` | `{ today, fees, fares }`: every fee-tier and fare-rate row, past and upcoming |
+| PUT | `/admin/settings/fees` | `{ vehicleType, halfThreshold, halfFee, fullThreshold, fullFee, effectiveFrom }`. From a shift day after today (within a year); replaces an upcoming change for the same day. Steps and fees in order, fees below their earnings |
+| PUT | `/admin/settings/fares` | `{ vehicleType, base, perKm, perMin, minimum, effectiveFrom }`. Same date rule |
+| DELETE | `/admin/settings/:fees\|fares/:id` | Withdraws a change that hasn't started (409 once in force) |
+| GET | `/admin/staff` | Staff: phone, name, role, authenticator set up, invite expiry, last sign-in |
+| POST | `/admin/staff` | `{ phone, role }`. Makes someone staff (account created if new) with a 24-hour invite |
+| PUT | `/admin/staff/:id/role` | `{ role }`. Ends their sessions |
+| POST | `/admin/staff/:id/reset-authenticator` | Old authenticator stops working, new invite, sessions ended |
+| DELETE | `/admin/staff/:id` | Back to a normal user, authenticator wiped, sessions ended |
+| GET | `/admin/audit?phone&action&target&from&to&page` | Newest first, 100 a page; `action` is a prefix, `target` exact |
+
+Every change is audit-logged (settings with the values in `details`). Admins can't change their own staff account, so nobody locks themselves out. Rates never change for a shift day already started, so bills and suggested fares already given stay as they were.
+
 ### Driver registration API
 
 All routes need `Authorization: Bearer <token>`.

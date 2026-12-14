@@ -78,18 +78,18 @@ describe('Driver registration (e2e)', () => {
     await http().put('/driver/application/documents/selfie').set('authorization', driver.auth).attach('file', JPEG, 'x.jpg').expect(409);
 
     // A driver cannot reach staff routes.
-    await http().get('/admin/driver-applications').set('authorization', driver.auth).expect(403);
+    await http().get('/admin/driver-applications').set('authorization', driver.auth).expect(401); // app tokens never reach staff routes
 
-    const queue = await http().get('/admin/driver-applications').set('authorization', staff.auth).expect(200);
+    const queue = await http().get('/admin/driver-applications').set(staff.dash).expect(200);
     expect(queue.body.map((a: { userId: string }) => a.userId)).toContain(driver.id);
 
-    const review = await http().get(`/admin/driver-applications/${driver.id}`).set('authorization', staff.auth).expect(200);
+    const review = await http().get(`/admin/driver-applications/${driver.id}`).set(staff.dash).expect(200);
     expect(review.body.cnic).toBe('6110112345671');
     expect(review.body.documents).toHaveLength(DOCUMENT_TYPES.length);
     expect(review.body.documents[0].url).toMatch(/^https:\/\/r2\.test\/drivers\//);
 
-    await http().post(`/admin/driver-applications/${driver.id}/approve`).set('authorization', staff.auth).expect(200);
-    await http().post(`/admin/driver-applications/${driver.id}/approve`).set('authorization', staff.auth).expect(409);
+    await http().post(`/admin/driver-applications/${driver.id}/approve`).set(staff.dash).expect(200);
+    await http().post(`/admin/driver-applications/${driver.id}/approve`).set(staff.dash).expect(409);
 
     const me = await http().get('/driver/application').set('authorization', driver.auth).expect(200);
     expect(me.body.application.status).toBe('approved');
@@ -113,11 +113,11 @@ describe('Driver registration (e2e)', () => {
     await uploadAll(driver.auth);
     await http().post('/driver/application/submit').set('authorization', driver.auth).expect(200);
 
-    await http().post(`/admin/driver-applications/${driver.id}/approve`).set('authorization', driver.auth).expect(403);
-    await http().post(`/admin/driver-applications/${driver.id}/reject`).set('authorization', staff.auth).send({ reason: 'x' }).expect(400);
+    await http().post(`/admin/driver-applications/${driver.id}/approve`).set(driver.dash).expect(403);
+    await http().post(`/admin/driver-applications/${driver.id}/reject`).set(staff.dash).send({ reason: 'x' }).expect(400);
     await http()
       .post(`/admin/driver-applications/${driver.id}/reject`)
-      .set('authorization', staff.auth)
+      .set(staff.dash)
       .send({ reason: 'Licence photo is blurry' })
       .expect(200);
 

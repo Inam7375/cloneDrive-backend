@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   bigserial,
   boolean,
   date,
@@ -19,7 +20,9 @@ import {
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 
-export const userRole = pgEnum('user_role', ['user', 'ops', 'admin']);
+// Staff roles (spec 2.6): safety desk (SOS), ops (drivers, trips), finance (fees), admin (everything).
+export const STAFF_ROLES = ['safety', 'ops', 'finance', 'admin'] as const;
+export const userRole = pgEnum('user_role', ['user', ...STAFF_ROLES]);
 
 export const gender = pgEnum('gender', ['male', 'female']);
 
@@ -126,6 +129,55 @@ export const refreshTokens = pgTable(
     claims: jsonb().$type<Record<string, unknown>>(),
   },
   (t) => [index('refresh_tokens_family_idx').on(t.familyId), index('refresh_tokens_user_idx').on(t.userId)],
+);
+
+// Dashboard staff sign in with a browser session (HttpOnly cookie) plus an authenticator-app code.
+export const staffSessions = pgTable(
+  'staff_sessions',
+  {
+    id: text().primaryKey(), // SHA-256 of the cookie token, never the token
+    userId: text('user_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    lastActiveAt: timestamp('last_active_at', { withTimezone: true }).notNull(),
+    mfa: text().$type<'pending' | 'verified'>(),
+    metadata: jsonb().$type<Record<string, unknown>>(),
+  },
+  (t) => [index('staff_sessions_user_idx').on(t.userId)],
+);
+
+export const mfaTotp = pgTable('mfa_totp', {
+  userId: text('user_id').primaryKey(),
+  secret: text().notNull(), // sealed by the library (AES-256-GCM, bound to the user id)
+  confirmed: boolean().notNull(),
+  pendingSecret: text('pending_secret'),
+  lastUsedStep: bigint('last_used_step', { mode: 'number' }),
+});
+
+// An admin added this person as staff: for 24 h their first sign-in may set up an authenticator. After the SMS code,
+// a 10-minute single-use ticket (stored hashed) links that sign-in to the authenticator code that confirms it.
+export const staffInvites = pgTable('staff_invites', {
+  userId: uuid('user_id').primaryKey().references(() => users.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  ticketHash: text('ticket_hash').unique(),
+  ticketExpiresAt: timestamp('ticket_expires_at', { withTimezone: true }),
+});
+
+export const mfaRecoveryCodes = pgTable(
+  'mfa_recovery_codes',
+  { userId: text('user_id').notNull(), hash: text().notNull() },
+  (t) => [primaryKey({ columns: [t.userId, t.hash] })],
+);
+
+export const mfaFailures = pgTable(
+  'mfa_failures',
+  {
+    id: bigserial({ mode: 'number' }).primaryKey(),
+    userId: text('user_id').notNull(),
+    at: timestamp({ withTimezone: true }).notNull(),
+  },
+  (t) => [index('mfa_failures_user_idx').on(t.userId, t.at)],
 );
 
 export const revokedRefreshFamilies = pgTable('revoked_refresh_families', {
@@ -267,6 +319,8 @@ export const feeBills = pgTable(
     paidAt: timestamp('paid_at', { withTimezone: true }),
     waivedBy: uuid('waived_by').references(() => users.id),
     waivedReason: text('waived_reason'),
+    // Finance can push the block date out (spec 2.3); unset = created + 7 days.
+    dueExtendedTo: timestamp('due_extended_to', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [unique('fee_bills_one_per_shift').on(t.driverId, t.shiftDate), index('fee_bills_status_idx').on(t.status, t.driverId)],
@@ -406,6 +460,7 @@ export const auditLog = pgTable('audit_log', {
   actorId: uuid('actor_id').notNull().references(() => users.id),
   action: text().notNull(),
   target: text().notNull(),
+  details: text(), // the reason staff gave, when the action needs one
   ip: text(),
   createdAt: createdAt(),
 });
@@ -460,6 +515,9 @@ export const tripReports = pgTable(
     category: reportCategory().notNull(),
     details: text().notNull(),
     status: reportStatus().notNull().default('open'),
+    resolution: text(), // what ops found and did, when closing it
+    closedBy: uuid('closed_by').references(() => users.id),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [unique('trip_reports_one_per_reporter').on(t.tripId, t.reporterId), index('trip_reports_status_idx').on(t.status, t.createdAt)],

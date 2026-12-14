@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, Ip, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
-import { CurrentUser, Public } from '@nestjs/authentication';
+import { Body, Controller, Get, HttpCode, Ip, type MessageEvent, Param, Post, Put, Query, Sse } from '@nestjs/common';
+import { CurrentSession, CurrentUser, Public, type SessionRecord } from '@nestjs/authentication';
+import type { Observable } from 'rxjs';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
-import { StaffGuard } from '../auth/auth.js';
+import { Staff } from '../auth/auth.js';
 import {
   closeSchema,
   contactsSchema,
@@ -76,7 +77,7 @@ export class TrackController {
 }
 
 @Controller('admin/sos')
-@UseGuards(StaffGuard)
+@Staff('safety')
 export class AdminSosController {
   constructor(private readonly sos: SosService) {}
 
@@ -85,9 +86,20 @@ export class AdminSosController {
     return this.sos.list(query.status, query.page);
   }
 
+  /** Live SOS events (opened, location, accepted, closed, stream_lost) for the dashboard. Declared before ':id'. */
+  @Sse('events')
+  events(@CurrentSession() session: SessionRecord): Observable<MessageEvent> {
+    return this.sos.staffStream(session);
+  }
+
   @Get(':id')
   detail(@CurrentUser('id') staffId: string, @Ip() ip: string, @Param('id', id) incidentId: string) {
     return this.sos.detail({ id: staffId, ip }, incidentId);
+  }
+
+  @Get(':id/live')
+  live(@CurrentUser('id') staffId: string, @Ip() ip: string, @Param('id', id) incidentId: string) {
+    return this.sos.live({ id: staffId, ip }, incidentId);
   }
 
   @Post(':id/accept')

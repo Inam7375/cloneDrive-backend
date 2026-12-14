@@ -246,21 +246,27 @@ describe('Daily fees (e2e)', () => {
     await completedTrip(driver.id, 1300, new Date(start.getTime() + HOUR));
     await run();
     const [bill] = await billsOf(driver.id);
-    const staff = await makeUser(app, db, 'ops');
+    const staff = await makeUser(app, db, 'finance');
+    const ops = await makeUser(app, db, 'ops');
 
     await http()
       .post(`/admin/fee-bills/${bill.id}/waive`)
       .set('authorization', driver.auth)
       .send({ reason: 'Please' })
+      .expect(401);
+    await http()
+      .post(`/admin/fee-bills/${bill.id}/waive`)
+      .set(ops.dash) // fees are finance's job (spec 2.6)
+      .send({ reason: 'Please' })
       .expect(403);
     await http()
       .post(`/admin/fee-bills/${bill.id}/waive`)
-      .set('authorization', staff.auth)
+      .set(staff.dash)
       .send({ reason: 'Phone stolen, verified' })
       .expect(200);
     await http()
       .post(`/admin/fee-bills/${bill.id}/waive`)
-      .set('authorization', staff.auth)
+      .set(staff.dash)
       .send({ reason: 'Phone stolen, verified' })
       .expect(409);
 
@@ -276,7 +282,7 @@ describe('Daily fees (e2e)', () => {
     expect(audit).toHaveLength(1);
     const { body: waived } = await http()
       .get('/admin/fee-bills?status=waived')
-      .set('authorization', staff.auth)
+      .set(staff.dash)
       .expect(200);
     expect(waived.map((b: { id: string }) => b.id)).toContain(bill.id);
   });

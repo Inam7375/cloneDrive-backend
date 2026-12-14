@@ -11,6 +11,13 @@ const schema = z.object({
   R2_BUCKET: z.string().min(1),
   R2_ACCESS_KEY_ID: z.string().min(1),
   R2_SECRET_ACCESS_KEY: z.string().min(1),
+  // Encrypts staff authenticator (TOTP) secrets at rest: a random secret of 32+ characters, not a password.
+  MFA_ENCRYPTION_KEY: z.string().min(32),
+  // The web dashboard's origin, e.g. https://admin.example.pk: the only page allowed to sign staff in.
+  DASHBOARD_ORIGIN: z.url().refine((v) => new URL(v).origin === v, 'must be an origin (no path)'),
+  // Proxies whose X-Forwarded-For is believed (Express "trust proxy"), e.g. "loopback, 10.0.0.0/8": the load
+  // balancer and the dashboard server. Unset = none, so a client can't fake its IP (rate limits, audit log).
+  TRUST_PROXY: z.string().min(1).optional(),
   PAYMENT_WEBHOOK_SECRET: z.string().min(32),
   // Where SOS tracking links point, e.g. https://track.example.pk (the page calls GET /track/:token).
   TRACKING_BASE_URL: z.url().refine((v) => v.startsWith('https://'), 'must be https'),

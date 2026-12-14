@@ -17,6 +17,10 @@ import { PushModule } from './push/push.js';
 import { ProfileModule } from './users/profile.js';
 import { PhotosModule } from './users/photos.js';
 import { PlacesModule } from './users/places.js';
+import { OpsModule } from './admin/ops.js';
+import { SettingsModule } from './admin/settings.js';
+import { StaffModule } from './admin/staff.js';
+import { AuditModule } from './admin/audit.js';
 
 @Public()
 @Controller('health')
@@ -33,10 +37,16 @@ class HealthController {
     DrizzleModule.forRootAsync({ useFactory: () => ({ db: drizzle({ connection: loadConfig().DATABASE_URL }) }) }),
     // Refresh tokens rotate on every use; reuse of a spent one revokes that device's whole session.
     AuthenticationModule.forRootAsync({
-      useFactory: () => ({
-        accessToken: { key: loadConfig().JWT_SECRET, ttl: '15m' },
-        refreshToken: { ttl: '30d', absoluteTtl: '90d' },
-      }),
+      useFactory: () => {
+        const config = loadConfig();
+        return {
+          accessToken: { key: config.JWT_SECRET, ttl: '15m' },
+          refreshToken: { ttl: '30d', absoluteTtl: '90d' },
+          // Dashboard staff (spec §6): cookie session, signed out after 30 min idle, at most a 12 h shift.
+          session: { absoluteTtl: '12h', idleTtl: '30m', trustedOrigins: [config.DASHBOARD_ORIGIN] },
+          mfa: { encryption: { keys: [config.MFA_ENCRYPTION_KEY] }, issuer: 'Ride Dashboard', pendingTtl: '5m' },
+        };
+      },
     }),
     CommonModule,
     PushModule,
@@ -52,6 +62,10 @@ class HealthController {
     FeesModule,
     SosModule,
     NavigationModule,
+    OpsModule,
+    SettingsModule,
+    StaffModule,
+    AuditModule,
   ],
   controllers: [HealthController],
   providers: [ThrottlerGuard, { provide: APP_GUARD, useExisting: ThrottlerGuard }],

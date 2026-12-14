@@ -1,8 +1,9 @@
-import { Module } from '@nestjs/common';
+import { type BeforeApplicationShutdown, Module } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { type OnGatewayConnection, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import { eq } from 'drizzle-orm';
+import { Subject } from 'rxjs';
 import type { Server, Socket } from 'socket.io';
 import { CONFIG, type Config } from '../config.js';
 import type { Database } from '../db/database.js';
@@ -18,8 +19,20 @@ const STAFF_ROOM = 'staff';
  * so a revoked or deleted user can't keep listening.
  */
 @WebSocketGateway({ path: '/realtime', serveClient: false, maxHttpBufferSize: 1024 })
-export class RealtimeGateway implements OnGatewayConnection {
+export class RealtimeGateway implements OnGatewayConnection, BeforeApplicationShutdown {
   @WebSocketServer() private readonly server: Server;
+
+  /**
+   * The same staff events, for the dashboard's Server-Sent Events stream (browsers there hold a session cookie, not
+   * a bearer token). shortcut: in-process, like the socket rooms; one instance only until a Redis adapter/pub-sub.
+   */
+  readonly staffEvents = new Subject<{ event: string; payload: unknown }>();
+  /** Fires on shutdown: open event streams must end, or the HTTP server waits for them and never stops. */
+  readonly shuttingDown = new Subject<void>();
+
+  beforeApplicationShutdown() {
+    this.shuttingDown.next();
+  }
 
   constructor(
     private readonly jwt: JwtService,
@@ -53,6 +66,7 @@ export class RealtimeGateway implements OnGatewayConnection {
   /** Every connected safety agent / ops / admin (the dashboard's live alert list). */
   notifyStaff(event: string, payload: unknown) {
     this.server.to(STAFF_ROOM).emit(event, payload);
+    this.staffEvents.next({ event, payload });
   }
 }
 

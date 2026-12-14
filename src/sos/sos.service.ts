@@ -1,4 +1,6 @@
-import { ConflictException, ForbiddenException, GoneException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, GoneException, Inject, Injectable, Logger, type MessageEvent, NotFoundException } from '@nestjs/common';
+import { AuthenticationStorage, type SessionRecord } from '@nestjs/authentication';
+import { filter, interval, map, merge, type Observable, startWith, switchMap, takeUntil, timer } from 'rxjs';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, asc, count, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -40,6 +42,7 @@ type Incident = typeof sosIncidents.$inferSelect;
 
 const room = (incidentId: string) => `sos-${incidentId}`;
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
+const STAFF_IDLE_MS = 30 * 60_000; // session.idleTtl in app.module.ts
 const suspensionReason = (incidentId: string, why: 'stream_lost' | Outcome) => `sos:${incidentId}:${why}`;
 
 @Injectable()
@@ -53,6 +56,7 @@ export class SosService {
     private readonly sms: SmsSender,
     private readonly storage: DocumentStorage,
     private readonly liveKit: LiveKit,
+    private readonly authStorage: AuthenticationStorage,
   ) {}
 
   // ---------- Trusted contacts ----------
@@ -213,6 +217,35 @@ export class SosService {
 
   // ---------- Safety desk ----------
 
+  /**
+   * Live SOS events for one dashboard session (Server-Sent Events). The guard checked the session once, at the
+   * start; this re-checks it every 30 s and ends the stream once it is gone (signed out, role changed or removed,
+   * 30 min idle, 12 h old). A ping every 25 s keeps proxies from closing a quiet stream. The browser reconnects
+   * after the 10-minute cap, through the guard again.
+   */
+  staffStream(session: SessionRecord): Observable<MessageEvent> {
+    const ended = interval(30_000).pipe(
+      switchMap(() => this.sessionStillSafety(session.id)),
+      filter((ok) => !ok),
+    );
+    return merge(
+      this.realtime.staffEvents.pipe(
+        filter((e) => e.event.startsWith('sos.')),
+        map((e): MessageEvent => ({ type: e.event, data: e.payload as object })),
+      ),
+      interval(25_000).pipe(map((): MessageEvent => ({ type: 'ping', data: {} }))),
+    ).pipe(startWith<MessageEvent>({ type: 'ready', data: {} }), takeUntil(merge(ended, timer(10 * 60_000), this.realtime.shuttingDown)));
+  }
+
+  /** Read without touching the session: a stream must not keep an idle agent signed in. */
+  private async sessionStillSafety(sessionId: string) {
+    const s = await this.authStorage.sessions.getSession(sessionId);
+    const now = Date.now();
+    if (!s || s.mfa !== 'verified' || s.expiresAt.getTime() <= now || s.lastActiveAt.getTime() <= now - STAFF_IDLE_MS) return false;
+    const [user] = await this.db.select({ role: users.role }).from(users).where(eq(users.id, s.userId));
+    return user?.role === 'safety' || user?.role === 'admin';
+  }
+
   list(status: (typeof sosIncidents.status.enumValues)[number], page: number) {
     return this.db
       .select({
@@ -267,6 +300,23 @@ export class SosService {
       trail,
       recordings: files,
     };
+  }
+
+  /**
+   * What the open incident page refreshes every few seconds: status and the trail. Not audit-logged per call;
+   * opening the incident (detail) already was, and the trail holds nothing that view didn't.
+   */
+  async live(staff: Staff, incidentId: string) {
+    const [incident] = await this.db.select().from(sosIncidents).where(eq(sosIncidents.id, incidentId));
+    if (!incident) throw new NotFoundException();
+    this.notInvolved(staff, incident);
+    const trail = await this.db
+      .select({ userId: sosLocations.userId, lat: sosLocations.lat, lng: sosLocations.lng, at: sosLocations.at })
+      .from(sosLocations)
+      .where(eq(sosLocations.incidentId, incidentId))
+      .orderBy(desc(sosLocations.at))
+      .limit(200);
+    return { status: incident.status, agentId: incident.agentId, driverSuspendedAt: incident.driverSuspendedAt, trail };
   }
 
   async accept(staff: Staff, incidentId: string) {

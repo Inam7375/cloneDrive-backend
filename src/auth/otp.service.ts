@@ -66,6 +66,14 @@ export class OtpService {
 
   /** Signs in (creating the account on first sign-in) and returns an access + refresh token pair. */
   async verify(phone: string, code: string, deviceId: string) {
+    await this.consume(phone, code, deviceId);
+    const [created] = await this.db.insert(users).values({ phone }).onConflictDoNothing().returning({ id: users.id });
+    const user = created ?? (await this.db.select({ id: users.id }).from(users).where(eq(users.phone, phone)))[0];
+    return this.tokens.issue(user.id, { claims: { did: deviceId }, method: 'otp' });
+  }
+
+  /** Checks and uses up the code (once, counted against the attempt limit); throws 401 when it doesn't match. */
+  async consume(phone: string, code: string, deviceId: string) {
     const invalid = new UnauthorizedException('Invalid or expired code');
     const [challenge] = await this.db
       .select({ id: otpChallenges.id, codeHash: otpChallenges.codeHash })
@@ -100,10 +108,6 @@ export class OtpService {
       .where(and(eq(otpChallenges.id, challenge.id), isNull(otpChallenges.consumedAt)))
       .returning({ id: otpChallenges.id });
     if (!consumed.length) throw invalid; // the same code was used in a parallel request
-
-    const [created] = await this.db.insert(users).values({ phone }).onConflictDoNothing().returning({ id: users.id });
-    const user = created ?? (await this.db.select({ id: users.id }).from(users).where(eq(users.phone, phone)))[0];
-    return this.tokens.issue(user.id, { claims: { did: deviceId }, method: 'otp' });
   }
 
   private hashCode(phone: string, code: string) {

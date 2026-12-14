@@ -1,11 +1,13 @@
 import { Module } from '@nestjs/common';
 import { AuthController, SessionsController } from './auth.controllers.js';
-import { JwtAuth } from './auth.js';
+import { JwtAuth, StaffSessionAuth } from './auth.js';
+import { StaffAuthController } from './staff-auth.controller.js';
+import { StaffAuthDbStore } from './staff-auth.store.js';
 import { OtpService } from './otp.service.js';
 import { RefreshTokenDbStore } from './refresh-token.store.js';
 
 @Module({
-  controllers: [AuthController, SessionsController],
-  providers: [JwtAuth, OtpService, RefreshTokenDbStore],
+  controllers: [AuthController, SessionsController, StaffAuthController],
+  providers: [JwtAuth, StaffSessionAuth, OtpService, RefreshTokenDbStore, StaffAuthDbStore],
 })
 export class AuthModule {}

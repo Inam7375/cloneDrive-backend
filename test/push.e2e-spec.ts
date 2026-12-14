@@ -67,7 +67,7 @@ describe('Push notifications (e2e)', () => {
     await t.db.update(driverApplications).set({ status: 'submitted', cnicEncrypted: app.get(FieldCipher).encrypt('3520112345671') }).where(eq(driverApplications.userId, driver.id));
     await register(driver.auth, token('driver-phone')).expect(204);
     const staff = await makeUser(app, t.db, 'ops');
-    await http().post(`/admin/driver-applications/${driver.id}/approve`).set('authorization', staff.auth).expect(200);
+    await http().post(`/admin/driver-applications/${driver.id}/approve`).set(staff.dash).expect(200);
     await vi.waitFor(() => expect(t.pushes.map((p) => p.message.event)).toEqual(['driver.approved']));
   });
 

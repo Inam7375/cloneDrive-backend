@@ -9,14 +9,13 @@ import {
   Put,
   Query,
   UploadedFile,
-  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '@nestjs/authentication';
 import { Throttle } from '@nestjs/throttler';
 import type { z } from 'zod';
-import { StaffGuard } from '../auth/auth.js';
+import { Staff } from '../auth/auth.js';
 import { DriverRegistrationService } from './driver-registration.service.js';
 import {
   applicationDetailsSchema,
@@ -63,7 +62,7 @@ export class DriverApplicationController {
 }
 
 @Controller('admin/driver-applications')
-@UseGuards(StaffGuard)
+@Staff('ops')
 export class AdminDriverApplicationsController {
   constructor(private readonly registration: DriverRegistrationService) {}
 

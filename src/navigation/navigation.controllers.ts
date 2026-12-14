@@ -1,7 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, Ip, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Ip, Param, Post, Query } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { z } from 'zod';
-import { StaffGuard } from '../auth/auth.js';
+import { Staff } from '../auth/auth.js';
 import { VEHICLE_TYPES } from '../db/schema.js';
 import { SERVICE_AREA } from '../rides/geo.js';
 import { NavigationService } from './navigation.service.js';
@@ -53,7 +53,7 @@ export class NavigationController {
 }
 
 @Controller('admin/landmarks')
-@UseGuards(StaffGuard)
+@Staff('ops')
 export class AdminLandmarksController {
   constructor(private readonly nav: NavigationService) {}
 

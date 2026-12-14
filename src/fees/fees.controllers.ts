@@ -11,7 +11,6 @@ import {
   Query,
   Req,
   UnauthorizedException,
-  UseGuards,
   type RawBodyRequest,
 } from '@nestjs/common';
 import { CurrentUser, Public } from '@nestjs/authentication';
@@ -19,7 +18,8 @@ import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { StaffGuard } from '../auth/auth.js';
+import { Staff } from '../auth/auth.js';
+import { pkMobile } from '../auth/auth.controllers.js';
 import { CONFIG, type Config } from '../config.js';
 import { FeesService } from './fees.service.js';
 
@@ -72,19 +72,37 @@ export function validSignature(raw: Buffer | undefined, signature: string | unde
   return timingSafeEqual(expected, Buffer.from(signature, 'hex'));
 }
 
-const listSchema = z.strictObject({
-  status: z.enum(['unpaid', 'paid', 'waived']).default('unpaid'),
-  page: z.coerce.number().int().min(1).max(1000).default(1),
+const page = z.coerce.number().int().min(1).max(1000).default(1);
+const listSchema = z.strictObject({ status: z.enum(['unpaid', 'paid', 'waived']).default('unpaid'), phone: pkMobile.optional(), page });
+const extendSchema = z.strictObject({ until: z.iso.datetime({ offset: true }), reason: z.string().trim().min(5).max(500) });
+const paymentsSchema = z.strictObject({
+  outcome: z.enum(['paid', 'unknown_bill', 'amount_mismatch', 'not_unpaid']).optional(),
+  billRef: z.string().regex(/^[A-Za-z0-9-]{1,40}$/).optional(),
+  page,
 });
+const revenueSchema = z
+  .strictObject({ from: z.iso.date(), to: z.iso.date() })
+  .refine((r) => r.from <= r.to && Date.parse(r.to) - Date.parse(r.from) <= 92 * 86_400_000, 'from..to, at most 92 days');
 
 @Controller('admin/fee-bills')
-@UseGuards(StaffGuard)
+@Staff('finance')
 export class AdminFeesController {
   constructor(private readonly fees: FeesService) {}
 
   @Get()
   list(@Query({ schema: listSchema }) query: z.infer<typeof listSchema>) {
-    return this.fees.listBills(query.status, query.page);
+    return this.fees.listBills(query.status, query.page, query.phone);
+  }
+
+  @Post(':id/extend')
+  @HttpCode(200)
+  extend(
+    @CurrentUser('id') staffId: string,
+    @Ip() ip: string,
+    @Param('id', { schema: z.uuid() }) id: string,
+    @Body({ schema: extendSchema }) body: z.infer<typeof extendSchema>,
+  ) {
+    return this.fees.extend({ id: staffId, ip }, id, new Date(body.until), body.reason);
   }
 
   @Post(':id/waive')
@@ -97,4 +115,21 @@ export class AdminFeesController {
   ) {
     return this.fees.waive({ id: staffId, ip }, id, body.reason);
   }
+}
+
+@Controller('admin')
+@Staff('finance')
+export class AdminFinanceController {
+  constructor(private readonly fees: FeesService) {}
+
+  @Get('payments')
+  payments(@Query({ schema: paymentsSchema }) q: z.infer<typeof paymentsSchema>) {
+    return this.fees.payments(q.outcome, q.billRef, q.page);
+  }
+
+  @Get('revenue')
+  revenue(@Query({ schema: revenueSchema }) q: z.infer<typeof revenueSchema>) {
+    return this.fees.revenue(q.from, q.to);
+  }
+
 }

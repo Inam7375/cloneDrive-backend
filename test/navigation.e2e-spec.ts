@@ -98,10 +98,10 @@ describe('Navigation (e2e)', () => {
     const staff = await makeUser(app, ctx.db, 'ops');
     const added = await http()
       .post('/admin/landmarks')
-      .set('authorization', staff.auth)
+      .set(staff.dash)
       .send({ name: 'Jinnah Super gate 2 (rickshaw stand)', lat: 33.7285, lng: 73.0472 })
       .expect(201);
-    await as(http().post('/admin/landmarks').send({ name: 'Nope', ...F7 })).expect(403);
+    await as(http().post('/admin/landmarks').send({ name: 'Nope', ...F7 })).expect(401);
 
     const res = await as(http().get('/places/search').query({ q: 'jinnah super', lat: 33.72, lng: 73.05 })).expect(200);
     expect(res.body[0]).toMatchObject({ name: 'Jinnah Super gate 2 (rickshaw stand)', source: 'landmark' });
@@ -113,7 +113,7 @@ describe('Navigation (e2e)', () => {
     const wild = await as(http().get('/places/search').query({ q: '%%' })).expect(200);
     expect(wild.body.filter((p: { source: string }) => p.source === 'landmark')).toEqual([]);
 
-    await http().delete(`/admin/landmarks/${added.body.id}`).set('authorization', staff.auth).expect(200);
+    await http().delete(`/admin/landmarks/${added.body.id}`).set(staff.dash).expect(200);
     const actions = (await ctx.db.select().from(auditLog).where(eq(auditLog.actorId, staff.id))).map((a) => a.action);
     expect(actions).toEqual(expect.arrayContaining(['landmark.added', 'landmark.removed']));
   });

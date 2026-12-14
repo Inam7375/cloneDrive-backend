@@ -11,7 +11,7 @@ import {
   users,
 } from '../src/db/schema.js';
 import { SosService } from '../src/sos/sos.service.js';
-import { createTestApp, makeDriver, makeUser, deviceOk } from './test-app.js';
+import { createTestApp, dashboardHeaders, makeDriver, makeUser, deviceOk } from './test-app.js';
 
 const AT = { lat: 33.7, lng: 73.05 };
 const MIN = 60_000;
@@ -170,10 +170,10 @@ describe('SOS (e2e)', () => {
       .expect(404);
     await trigger(stranger.auth, trip.id).expect(404);
 
-    const staff = await makeUser(app, ctx.db, 'ops');
+    const staff = await makeUser(app, ctx.db, 'safety');
     await http()
       .post(`/admin/sos/${res.body.id}/close`)
-      .set('authorization', staff.auth)
+      .set(staff.dash)
       .send({ outcome: 'false_alarm', notes: 'Rider pressed by mistake' })
       .expect(200);
     await http().get(`/track/${token}`).expect(410);
@@ -197,14 +197,14 @@ describe('SOS (e2e)', () => {
       .send({ contentType: 'text/html', sizeBytes: 10 })
       .expect(400);
 
-    const staff = await makeUser(app, ctx.db, 'ops');
+    const staff = await makeUser(app, ctx.db, 'safety');
     await http()
       .get(`/admin/sos/${inc.id}/recordings/${slot.body.recordingId}/url`)
       .set('authorization', rider.auth)
-      .expect(403);
+      .expect(401);
     const link = await http()
       .get(`/admin/sos/${inc.id}/recordings/${slot.body.recordingId}/url`)
-      .set('authorization', staff.auth)
+      .set(staff.dash)
       .expect(200);
     expect(link.body.url).toContain('?signed');
     const audits = await ctx.db
@@ -217,16 +217,15 @@ describe('SOS (e2e)', () => {
   it('safety desk: list, detail with phones, accept once, watch token, staff never handle their own incident', async () => {
     const { rider, trip } = await onTrip();
     const { body: inc } = await trigger(rider.auth, trip.id).expect(201);
-    const agent = await makeUser(app, ctx.db, 'ops');
+    const agent = await makeUser(app, ctx.db, 'safety');
     const other = await makeUser(app, ctx.db, 'admin');
-    const as = (u: { auth: string }) => (r: request.Test) =>
-      r.set('authorization', u.auth);
+    const as = (u: { dash: Record<string, string> }) => (r: request.Test) => r.set(u.dash);
 
     const open = await as(agent)(http().get('/admin/sos?status=open')).expect(
       200,
     );
     expect(open.body.map((i: { id: string }) => i.id)).toContain(inc.id);
-    await as(rider)(http().get('/admin/sos')).expect(403);
+    await http().get('/admin/sos').set('authorization', rider.auth).expect(401);
 
     const detail = await as(agent)(http().get(`/admin/sos/${inc.id}`)).expect(
       200,
@@ -235,6 +234,9 @@ describe('SOS (e2e)', () => {
     expect(detail.body.driver.plate).toBe('LEA-1234');
     expect(detail.body.trackTokenHash).toBeUndefined();
 
+    const live = await as(agent)(http().get(`/admin/sos/${inc.id}/live`)).expect(200);
+    expect(live.body).toMatchObject({ status: 'open', agentId: null });
+    expect(Array.isArray(live.body.trail)).toBe(true);
     await as(agent)(http().post(`/admin/sos/${inc.id}/accept`)).expect(200);
     await as(other)(http().post(`/admin/sos/${inc.id}/accept`)).expect(409);
     const watch = await as(agent)(
@@ -246,17 +248,19 @@ describe('SOS (e2e)', () => {
     const staffRider = await onTrip();
     await ctx.db
       .update(users)
-      .set({ role: 'ops' })
+      .set({ role: 'safety' })
       .where(eq(users.id, staffRider.rider.id));
+    const staffAsRider = { dash: await dashboardHeaders(app, staffRider.rider.id) };
     const { body: own } = await trigger(
       staffRider.rider.auth,
       staffRider.trip.id,
     ).expect(201);
-    await as(staffRider.rider)(http().get(`/admin/sos/${own.id}`)).expect(403);
-    await as(staffRider.rider)(
+    await as(staffAsRider)(http().get(`/admin/sos/${own.id}`)).expect(403);
+    await as(staffAsRider)(http().get(`/admin/sos/${own.id}/live`)).expect(403);
+    await as(staffAsRider)(
       http().post(`/admin/sos/${own.id}/accept`),
     ).expect(409);
-    await as(staffRider.rider)(
+    await as(staffAsRider)(
       http()
         .post(`/admin/sos/${own.id}/close`)
         .send({ outcome: 'false_alarm', notes: 'nothing here' }),
@@ -316,10 +320,10 @@ describe('SOS (e2e)', () => {
       .send({ ...AT, online: true, integrityToken: deviceOk(app, driver) })
       .expect(403);
 
-    const staff = await makeUser(app, ctx.db, 'ops');
+    const staff = await makeUser(app, ctx.db, 'safety');
     await http()
       .post(`/admin/sos/${inc.id}/close`)
-      .set('authorization', staff.auth)
+      .set(staff.dash)
       .send({ outcome: 'false_alarm', notes: 'Phone battery died' })
       .expect(200);
     expect((await driverApp(driver.id)).suspendedAt).toBeNull();
@@ -334,7 +338,7 @@ describe('SOS (e2e)', () => {
       .expect(201);
     await http()
       .post(`/admin/sos/${inc2.id}/close`)
-      .set('authorization', staff.auth)
+      .set(staff.dash)
       .send({ outcome: 'police_case', notes: 'Harassment reported to 15' })
       .expect(200);
     expect((await driverApp(t2.driver.id)).suspendedReason).toBe(
@@ -365,10 +369,10 @@ describe('SOS (e2e)', () => {
 
     await sos().purgeRecordings(later);
     expect(await mine()).toHaveLength(1); // incident still open
-    const staff = await makeUser(app, ctx.db, 'ops');
+    const staff = await makeUser(app, ctx.db, 'safety');
     await http()
       .post(`/admin/sos/${inc.id}/close`)
-      .set('authorization', staff.auth)
+      .set(staff.dash)
       .send({ outcome: 'warning', notes: 'Driver warned' })
       .expect(200);
     await sos().purgeRecordings(new Date());

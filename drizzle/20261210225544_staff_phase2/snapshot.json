@@ -1,0 +1,226 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "332a2f6a-d86a-4b87-b0da-e03a895fcf53",
+  "prevIds": [
+    "c27a009c-ee5b-4c21-9b4b-7d3eb0e93287"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "audit_log",
+        "details"
+      ],
+      "writes": [
+        "s|col|public.audit_log.details",
+        "n|col|public.audit_log.details",
+        "e|col|public.audit_log.details"
+      ],
+      "reads": [
+        "n|tbl|public.audit_log",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "fee_bills",
+        "due_extended_to"
+      ],
+      "writes": [
+        "s|col|public.fee_bills.due_extended_to",
+        "n|col|public.fee_bills.due_extended_to",
+        "e|col|public.fee_bills.due_extended_to"
+      ],
+      "reads": [
+        "n|tbl|public.fee_bills",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "trip_reports",
+        "resolution"
+      ],
+      "writes": [
+        "s|col|public.trip_reports.resolution",
+        "n|col|public.trip_reports.resolution",
+        "e|col|public.trip_reports.resolution"
+      ],
+      "reads": [
+        "n|tbl|public.trip_reports",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "trip_reports",
+        "closed_by"
+      ],
+      "writes": [
+        "s|col|public.trip_reports.closed_by",
+        "n|col|public.trip_reports.closed_by",
+        "e|col|public.trip_reports.closed_by"
+      ],
+      "reads": [
+        "n|tbl|public.trip_reports",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "trip_reports",
+        "closed_at"
+      ],
+      "writes": [
+        "s|col|public.trip_reports.closed_at",
+        "n|col|public.trip_reports.closed_at",
+        "e|col|public.trip_reports.closed_at"
+      ],
+      "reads": [
+        "n|tbl|public.trip_reports",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "trip_reports"
+      ],
+      "writes": [
+        "s|fk|public.trip_reports.trip_reports_closed_by_users_id_fkey",
+        "n|fk|public.trip_reports.trip_reports_closed_by_users_id_fkey",
+        "e|fk|public.trip_reports.trip_reports_closed_by_users_id_fkey",
+        "n|con|public.trip_reports.trip_reports_closed_by_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.trip_reports",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.trip_reports.closed_by",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "audit_log",
+        "name": "details",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "fee_bills",
+        "name": "due_extended_to",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_reports",
+        "name": "resolution",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_reports",
+        "name": "closed_by",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_reports",
+        "name": "closed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trip_reports",
+        "name": "trip_reports_closed_by_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "closed_by"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    }
+  ]
+}
