@@ -1,0 +1,41 @@
+# Deploy main → VPS (aaPanel host): pull, build, migrate, pm2 restart.
+# Secrets (repo → Settings → Secrets and variables → Actions):
+#   DEPLOY_HOST      e.g. 51.15.17.214 or anistream hostname
+#   DEPLOY_USER      e.g. root
+#   DEPLOY_SSH_KEY   private key whose public half is in the server's ~/.ssh/authorized_keys
+# Optional:
+#   DEPLOY_PORT      SSH port (default 22)
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || 22 }}
+          script_stop: true
+          # Pull first so scripts/deploy.sh exists even on the commit that adds it,
+          # then run the canonical deploy (install, build, migrate, pm2).
+          script: |
+            set -euo pipefail
+            cd /www/wwwroot/clonedrive-backend
+            git remote -v
+            git fetch origin main
+            git reset --hard origin/main
+            chmod +x scripts/deploy.sh
+            bash scripts/deploy.sh

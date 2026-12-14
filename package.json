@@ -13,6 +13,8 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
+    "migrate": "drizzle-kit migrate",
+    "deploy": "bash scripts/deploy.sh",
     "staff": "node dist/scripts/staff.js",
     "lint": "oxlint --type-aware src/ test/",
     "test": "vitest run",
