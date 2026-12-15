@@ -8,6 +8,7 @@
  * Roles: safety (SOS desk), ops (drivers, trips), finance (fees), admin (everything).
  * shortcut: not audit-logged (the log needs a staff actor); who ran it is only in the server's shell history.
  */
+import '../load-env.js';
 import { NestFactory } from '@nestjs/core';
 import { MfaService, SessionService } from '@nestjs/authentication';
 import { getDrizzleToken } from '@nestjs/drizzle';

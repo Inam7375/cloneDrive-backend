@@ -40,8 +40,9 @@ export type Config = z.infer<typeof schema>;
 export const CONFIG = Symbol('CONFIG');
 
 /** Fails startup on a missing or weak setting. Names the variables only, never their values. */
-export function loadConfig(): Config {
-  const result = schema.safeParse(process.env);
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  // A blank line in .env (`LIVEKIT_URL=`) means unset, so optional settings can be left empty.
+  const result = schema.safeParse(Object.fromEntries(Object.entries(env).filter(([, v]) => v !== '')));
   if (!result.success) {
     throw new Error(`Invalid environment: ${result.error.issues.map((i) => `${i.path.join('.')} (${i.message})`).join(', ')}`);
   }
