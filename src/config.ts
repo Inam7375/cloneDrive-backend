@@ -32,6 +32,8 @@ const schema = z.object({
   PLAY_INTEGRITY_CREDENTIALS: z.string().min(1).optional(),
   // Push notifications: the Firebase project's service-account JSON (base64). Required in production.
   FCM_CREDENTIALS: z.string().min(1).optional(),
+  // Firebase project whose phone sign-in the app uses (POST /auth/firebase). Unset = that route answers 503.
+  FIREBASE_PROJECT_ID: z.string().regex(/^[a-z][a-z0-9-]{4,29}$/, 'must be a Firebase project id').optional(),
   // The app's Android applicationId (one app; riders and drivers switch mode inside it).
   ANDROID_PACKAGE_NAME: z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/).default('pk.rideapp.ride_app'),
 });

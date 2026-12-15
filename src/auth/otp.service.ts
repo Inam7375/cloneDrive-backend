@@ -67,9 +67,14 @@ export class OtpService {
   /** Signs in (creating the account on first sign-in) and returns an access + refresh token pair. */
   async verify(phone: string, code: string, deviceId: string) {
     await this.consume(phone, code, deviceId);
+    return this.signIn(phone, deviceId, 'otp');
+  }
+
+  /** Tokens for a phone number that was just proven (our SMS code or Firebase), creating the account on first use. */
+  async signIn(phone: string, deviceId: string, method: 'otp' | 'firebase', beforeIssue?: () => Promise<void>) {
     const [created] = await this.db.insert(users).values({ phone }).onConflictDoNothing().returning({ id: users.id });
     const user = created ?? (await this.db.select({ id: users.id }).from(users).where(eq(users.phone, phone)))[0];
-    return this.tokens.issue(user.id, { claims: { did: deviceId }, method: 'otp' });
+    return this.tokens.issue(user.id, { claims: { did: deviceId }, method, beforeIssue });
   }
 
   /** Checks and uses up the code (once, counted against the attempt limit); throws 401 when it doesn't match. */
