@@ -8,10 +8,20 @@ See `../TECHNICAL_SPEC_v1.0.md`. Will become its own GitHub repo.
 
 ```
 npm install
-cp .env.example .env        # fill in secrets
+cp .env.example .env        # fill in secrets; read at start (real env vars win, blank = unset)
 npx drizzle-kit migrate     # release step: apply migrations
 npm run start:dev
 ```
+
+### This dev machine
+
+A separate Postgres 17 for this app (not the Windows service), on port 5433, data in `G:\tools\pgdata-ride`, database `ride`, user `app` (password in `.env`). It does not start by itself after a reboot:
+
+```
+& "C:\Program Files\PostgreSQL\17\bin\pg_ctl.exe" -D "G:\tools\pgdata-ride" -l "G:\tools\pgdata-ride\server.log" start
+```
+
+Stop it with the same command and `stop` instead of `start`. The backend listens on 3001 (`PORT` in `.env`), where the dashboard expects it.
 
 ## Test
 

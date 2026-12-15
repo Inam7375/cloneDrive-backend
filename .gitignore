@@ -5,3 +5,4 @@ coverage/
 .env.*
 !.env.example
 *.tsbuildinfo
+Gaps_r2.md
