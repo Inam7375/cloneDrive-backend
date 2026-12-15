@@ -114,6 +114,13 @@ export const otpChallenges = pgTable(
   (t) => [index('otp_challenges_phone_idx').on(t.phone, t.createdAt), index('otp_challenges_device_idx').on(t.deviceId, t.createdAt)],
 );
 
+// Firebase ID tokens already exchanged for our tokens (HMAC of the token): each works once, so a copied one can't be
+// replayed. Rows only matter during the 5-minute freshness window and are deleted after an hour.
+export const firebaseSignIns = pgTable('firebase_sign_ins', {
+  tokenHash: text('token_hash').primaryKey(),
+  createdAt: createdAt(),
+});
+
 // Refresh tokens for @nestjs/authentication's TokenService. A family = one signed-in device (a session).
 // user_id has no foreign key: the library's store contract tests use ids that are not real users.
 export const refreshTokens = pgTable(

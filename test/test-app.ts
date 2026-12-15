@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomInt } from 'node:crypto';
+import { createHmac, createSign, generateKeyPairSync, randomBytes, randomInt } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { SessionService, TokenService } from '@nestjs/authentication';
@@ -9,6 +9,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { configureApp } from '../src/app.setup.js';
 import { SmsSender } from '../src/auth/sms-sender.js';
+import { FIREBASE_VERIFIER, firebaseVerifier } from '../src/auth/firebase-auth.service.js';
 import type { StaffRole } from '../src/auth/auth.js';
 import { driverApplications, users } from '../src/db/schema.js';
 import { DocumentStorage } from '../src/drivers/document-storage.js';
@@ -35,7 +36,29 @@ Object.assign(process.env, {
   TRACKING_BASE_URL: 'https://track.test',
   VALHALLA_URL: 'http://valhalla.test:8002',
   PHOTON_URL: 'http://photon.test:2322',
+  FIREBASE_PROJECT_ID: 'ride-test',
 });
+
+// Stands in for Google's Firebase signing key: tests sign their own ID tokens with it.
+const firebaseKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
+
+/** A Firebase phone-auth ID token for project ride-test, as Firebase would sign it; `claims` overrides any field. */
+export function firebaseIdToken(phone: string, claims: Record<string, unknown> = {}, header: Record<string, unknown> = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const body = `${b64({ alg: 'RS256', kid: 'test', typ: 'JWT', ...header })}.${b64({
+    iss: 'https://securetoken.google.com/ride-test',
+    aud: 'ride-test',
+    sub: `fb-${phone}`,
+    iat: now,
+    exp: now + 3600,
+    auth_time: now,
+    phone_number: phone,
+    firebase: { identities: { phone: [phone] }, sign_in_provider: 'phone' },
+    ...claims,
+  })}`;
+  return `${body}.${createSign('RSA-SHA256').update(body).sign(firebaseKeys.privateKey).toString('base64url')}`;
+}
 
 export async function migratedDb() {
   const db = drizzle({ client: new PGlite() });
@@ -102,6 +125,8 @@ export async function createTestApp() {
         return p.requestDetails?.requestPackageName === packageName ? p : null;
       },
     })
+    .overrideProvider(FIREBASE_VERIFIER)
+    .useValue(firebaseVerifier('ride-test', firebaseKeys.publicKey))
     .overrideProvider(ThrottlerGuard)
     .useValue({ canActivate: () => true })
     .compile();

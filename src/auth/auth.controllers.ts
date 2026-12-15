@@ -12,19 +12,12 @@ import { CurrentUser, Public, TokenService } from '@nestjs/authentication';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import { IntegrityService } from '../integrity/integrity.js';
+import { FirebaseAuthService } from './firebase-auth.service.js';
 import { OtpService } from './otp.service.js';
+import { pkMobile } from './phone.js';
 import { RefreshTokenDbStore } from './refresh-token.store.js';
 
-// Accepts 03XXXXXXXXX, 923XXXXXXXXX or +923XXXXXXXXX (spaces/dashes allowed); always stored as +923XXXXXXXXX.
-export const pkMobile = z
-  .string()
-  .transform((v) => v.replace(/[\s-]/g, ''))
-  .pipe(
-    z
-      .string()
-      .regex(/^(?:\+92|92|0)3\d{9}$/, 'must be a Pakistani mobile number'),
-  )
-  .transform((v) => `+92${v.slice(-10)}`);
+export { pkMobile };
 const deviceId = z
   .string()
   .regex(/^[A-Za-z0-9_-]{8,128}$/, 'invalid device id');
@@ -38,6 +31,8 @@ const verifySchema = z.strictObject({
   code: z.string().regex(/^\d{6}$/, 'must be 6 digits'),
   integrityToken,
 });
+// A Firebase ID token is ~1 KB; the cap only stops huge bodies.
+const firebaseSchema = z.strictObject({ idToken: z.string().min(1).max(4096), deviceId, integrityToken });
 const refreshSchema = z.strictObject({
   refreshToken: z.string().min(1).max(512),
 });
@@ -49,9 +44,32 @@ const refreshSchema = z.strictObject({
 export class AuthController {
   constructor(
     private readonly otp: OtpService,
+    private readonly firebase: FirebaseAuthService,
     private readonly tokens: TokenService,
     private readonly integrity: IntegrityService,
   ) {}
+
+  /**
+   * Firebase phone sign-in, step 1 (before the app asks Firebase for the SMS): the Play Integrity nonce for this
+   * number and device. Sends nothing, so it can't be used to spend SMS.
+   */
+  @Post('firebase/start')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 30, ttl: 600_000 } })
+  start(@Body({ schema: requestSchema }) body: z.infer<typeof requestSchema>) {
+    return { integrityNonce: this.integrity.nonce(`login:${body.phone}:${body.deviceId}`) };
+  }
+
+  /** Step 2: the Firebase ID token from a code typed in the last 5 minutes, once, for our token pair. */
+  @Post('firebase')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 30, ttl: 600_000 } })
+  async firebaseSignIn(@Body({ schema: firebaseSchema }) body: z.infer<typeof firebaseSchema>) {
+    const { phone, pair } = await this.firebase.signIn(body.idToken, body.deviceId);
+    // Same rule as otp/verify: never blocks sign-in; riders are warned, drivers are checked again when going online.
+    const deviceCheck = await this.integrity.check(`login:${phone}:${body.deviceId}`, body.integrityToken);
+    return { ...pair, deviceCheck };
+  }
 
   @Post('otp/request')
   @HttpCode(202)

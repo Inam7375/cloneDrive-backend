@@ -105,6 +105,39 @@ Response `200`:
 - **`deviceCheck`:** `passed`, `failed` or `unavailable`. It never blocks sign-in: riders are only warned, and drivers are checked again when they go online.
 - **Using the code:** it works once, only on the device that asked for it, with 5 guesses. Wrong, expired or used codes get `401 Invalid or expired code`.
 
+#### Firebase phone sign-in (replaces the two OTP calls once the app uses it)
+
+Firebase sends the SMS and checks the code inside the app. The backend never sees the code: it only checks Firebase's proof and then signs the user in exactly as `otp/verify` does (same account, tokens, device binding and device check). Code: `src/auth/firebase-auth.service.ts`. Tests: `test/firebase-auth.e2e-spec.ts`.
+
+```mermaid
+sequenceDiagram
+  participant App
+  participant API as Our backend
+  participant FB as Firebase
+  App->>API: POST /auth/firebase/start {phone, deviceId}
+  API-->>App: {integrityNonce}
+  App->>FB: verifyPhoneNumber(+92…)
+  FB-->>App: SMS code (Firebase sends it)
+  App->>FB: code typed → signInWithCredential
+  FB-->>App: Firebase ID token
+  App->>API: POST /auth/firebase {idToken, deviceId, integrityToken}
+  API-->>App: {accessToken, refreshToken, deviceCheck}
+  Note over App: sign out of Firebase; from here only our tokens are used
+```
+
+**`POST /auth/firebase/start`** (public). Body `{ "phone": "03001234567", "deviceId": "..." }`, same rules as `otp/request`. Response `200 { "integrityNonce": "..." }`. Sends nothing.
+
+**`POST /auth/firebase`** (public). Body `{ "idToken": "<Firebase ID token>", "deviceId": "...", "integrityToken": "..." }` (`integrityToken` optional). Response `200`, same as `otp/verify`.
+
+The token is accepted only if all of these hold, otherwise `401 Invalid or expired sign-in. Request a new code.`:
+- Signed with Google's current Firebase key (RS256), for **our** project (`aud` = `FIREBASE_PROJECT_ID`, `iss` = `https://securetoken.google.com/<project>`), not expired.
+- `firebase.sign_in_provider` is `phone`.
+- The code was typed **in the last 5 minutes** (`auth_time`). A Firebase token lives an hour; that window is not ours.
+- **Used once.** A copied token can't be traded again (stored as an HMAC, kept 1 hour).
+- `phone_number` is a Pakistani mobile number (`401 Only Pakistani mobile numbers can sign in`).
+
+`503 Firebase sign-in is not set up on this server` when `FIREBASE_PROJECT_ID` is unset. Rate limit: 30 calls per 10 minutes per IP on each route; Firebase limits SMS per number on its side.
+
 #### `POST /auth/token/refresh` (public)
 
 Request: `{ "refreshToken": "..." }`. Response `200`: a new `{ accessToken, refreshToken }` pair.
@@ -489,6 +522,8 @@ Errors: `400 Missing documents: ...`, or `409 No draft application to submit`.
 |---|---|---|---|---|
 | 1 | POST | `/auth/otp/request` | public | App: sign-in screen |
 | 2 | POST | `/auth/otp/verify` | public | App: sign-in screen |
+| 2a | POST | `/auth/firebase/start` | public | App: sign-in screen (Firebase) |
+| 2b | POST | `/auth/firebase` | public | App: sign-in screen (Firebase) |
 | 3 | POST | `/auth/token/refresh` | public | App: API client (automatic on 401) |
 | 4 | POST | `/auth/logout` | public | App: sign out |
 | 5 | GET | `/auth/sessions` | app user | Not used yet (planned "Signed-in devices" screen) |
