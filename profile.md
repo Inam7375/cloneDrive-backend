@@ -166,7 +166,7 @@ Code: `src/drivers/`. Tests: `test/driver-registration.e2e-spec.ts`.
 | Part | Fields |
 |---|---|
 | Identity | `fullName`, `gender` (must match `/me/profile` gender), `cnic` (encrypted at rest, unique), `licenseNumber` |
-| Vehicle | `vehicleType` (`car` / `bike`), `vehiclePlate`, `vehicleMake`, `vehicleModel`, `vehicleColor`, `vehicleYear` |
+| Vehicle | `vehicleType` (`bike` / `rickshaw` / `car` / `premium`), `vehiclePlate`, `vehicleMake`, `vehicleModel`, `vehicleColor`, `vehicleYear` |
 | Consent | `recordingConsent: true` (emergency recording) |
 | Documents | `cnic_front`, `cnic_back`, `selfie`, `driving_license`, `vehicle_registration`, `vehicle_photo`, `police_certificate` (JPEG, PNG or PDF, at most 5 MB each) |
 | Status | `draft` → `submitted` → `approved` / `rejected` |

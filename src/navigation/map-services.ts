@@ -2,7 +2,9 @@ import { Inject, Injectable, Logger, ServiceUnavailableException, UnprocessableE
 import { CONFIG, type Config } from '../config.js';
 
 export type LatLng = { lat: number; lng: number };
-export type Vehicle = 'car' | 'bike';
+export type Vehicle = 'bike' | 'rickshaw' | 'car' | 'premium';
+// Rickshaws are slow and kept off motorways, like a scooter.
+const COSTING: Record<Vehicle, string> = { bike: 'motorcycle', rickshaw: 'motor_scooter', car: 'auto', premium: 'auto' };
 
 export type Maneuver = {
   type: number; // Valhalla maneuver type: the app maps it to its own Urdu phrase, with `instruction` as the English fallback
@@ -30,7 +32,7 @@ async function call(url: URL, init: RequestInit | undefined, logger: Logger): Pr
   }
 }
 
-/** Self-hosted Valhalla: `auto` for cars, `motorcycle` for bikes. */
+/** Self-hosted Valhalla, with the costing for each vehicle type. */
 @Injectable()
 export class Router {
   private readonly logger = new Logger('Valhalla');
@@ -45,7 +47,7 @@ export class Router {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           locations: [from, to].map((p) => ({ lat: p.lat, lon: p.lng })),
-          costing: vehicle === 'car' ? 'auto' : 'motorcycle',
+          costing: COSTING[vehicle],
           directions_options: { units: 'kilometers', language: 'en-US' },
         }),
       },

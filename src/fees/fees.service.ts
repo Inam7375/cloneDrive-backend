@@ -12,6 +12,8 @@ import { addDays, BLOCK_AFTER_DAYS, feeFor, shiftDateOf, shiftWindow, type FeeTi
 const DAY_MS = 86_400_000;
 const CATCH_UP_DAYS = 3; // if the server was down at 04:05, the next run bills the shifts it missed
 type VehicleType = 'car' | 'bike';
+// shortcut: rickshaw and premium have no tiers in this (old) fee model, so they pay nothing until the 8% model replaces it.
+const tiered = (v: string): v is VehicleType => v === 'car' || v === 'bike';
 export type PaymentNotice = { txnId: string; billRef: string; amount: number; paidAt: string };
 
 @Injectable()
@@ -51,6 +53,7 @@ export class FeesService {
 
     let created = 0;
     for (const row of earnings) {
+      if (!tiered(row.vehicleType)) continue;
       const fee = feeFor(row.earnings, tiers[row.vehicleType]);
       if (!fee) continue;
       const [existing] = await this.db
@@ -153,7 +156,7 @@ export class FeesService {
       .select({ earnings: sql<number>`coalesce(sum(${trips.agreedFare}), 0)`.mapWith(Number) })
       .from(trips)
       .where(and(eq(trips.driverId, driverId), eq(trips.status, 'completed'), gte(trips.endedAt, start)));
-    const tiers = (await this.tiersFor(shiftDate))[driver.vehicleType];
+    const tiers = (await this.tiersFor(shiftDate))[driver.vehicleType as VehicleType]; // replaced by the 8% model in step 2
     const unpaidBills = await this.db
       .select({
         id: feeBills.id,

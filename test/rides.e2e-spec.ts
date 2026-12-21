@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { io, type Socket } from 'socket.io-client';
 import request from 'supertest';
 import { rideRequests, users } from '../src/db/schema.js';
-import { createTestApp, makeDriver, makeUser, deviceOk } from './test-app.js';
+import { createTestApp, makeDriver, makeUser, deviceOk, fakeValhalla } from './test-app.js';
 
 // Islamabad, F-7 and around.
 const PICKUP = { lat: 33.7215, lng: 73.056, address: 'F-7 Markaz, Islamabad' };
@@ -23,6 +23,7 @@ describe('Rides (e2e)', () => {
   const http = () => request(app.getHttpServer());
 
   beforeAll(async () => {
+    fakeValhalla();
     ({ app, db } = await createTestApp());
     await app.listen(0);
     url = await app.getUrl();
@@ -91,6 +92,11 @@ describe('Rides (e2e)', () => {
       .set('authorization', rider.auth)
       .send(ride({ offeredFare: 10 }))
       .expect(400);
+    // The route's suggested fare is 540 (fake Valhalla): offers must be 380-810.
+    for (const offeredFare of [370, 820]) {
+      const res = await http().post('/rides').set('authorization', rider.auth).send(ride({ offeredFare })).expect(400);
+      expect(res.body.message).toBe('The fare must be between Rs 380 and Rs 810 for this trip');
+    }
     await http()
       .post('/rides')
       .set('authorization', rider.auth)
@@ -163,6 +169,11 @@ describe('Rides (e2e)', () => {
       .send({ amount: 500 })
       .expect(200);
     expect((await offerPush).amount).toBe(500);
+    await http()
+      .post(`/driver/ride-requests/${created.id}/offers`)
+      .set('authorization', counter.auth)
+      .send({ amount: 900 })
+      .expect(400); // a driver's ask is held to the same range
     await http()
       .post(`/driver/ride-requests/${created.id}/offers`)
       .set('authorization', counter.auth)

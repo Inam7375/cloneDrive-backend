@@ -240,3 +240,12 @@ export function totp(secret: string, steps = 0) {
   return ((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).toString().padStart(6, '0');
 }
 
+
+/** Answers every Valhalla route with 8 km / 15 min (a car's suggested fare is then 540, range 380-810). Call in beforeAll. */
+export function fakeValhalla() {
+  const realFetch = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    if (!new URL(String(input)).host.startsWith('valhalla.test')) return realFetch(input, init);
+    return new Response(JSON.stringify({ trip: { summary: { length: 8, time: 900 }, legs: [{ shape: 'x', maneuvers: [] }] } }));
+  });
+}

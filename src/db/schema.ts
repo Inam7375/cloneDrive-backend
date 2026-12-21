@@ -38,7 +38,9 @@ export const users = pgTable('users', {
   createdAt: createdAt(),
 });
 
-export const VEHICLE_TYPES = ['car', 'bike'] as const;
+// car = "Simple Small Car", premium = "Premium AC Car", bike = "Motorbike".
+export const VEHICLE_TYPES = ['bike', 'rickshaw', 'car', 'premium'] as const;
+export type VehicleType = (typeof VEHICLE_TYPES)[number];
 export const APPLICATION_STATUSES = ['draft', 'submitted', 'approved', 'rejected'] as const;
 export const DOCUMENT_TYPES = [
   'cnic_front',
@@ -250,6 +252,7 @@ export const rideRequests = pgTable(
     dropoffLng: doublePrecision('dropoff_lng').notNull(),
     dropoffAddress: text('dropoff_address').notNull(),
     offeredFare: integer('offered_fare').notNull(), // whole PKR
+    suggestedFare: integer('suggested_fare'), // ours for this route when requested; every fare must stay 70%-150% of it
     status: rideRequestStatus().notNull().default('open'),
     cancelReason: cancelReason('cancel_reason'),
     cancelNote: text('cancel_note'),

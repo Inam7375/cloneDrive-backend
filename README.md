@@ -101,13 +101,13 @@ Spec 2.1: rider and driver talk without ever seeing each other's number.
 
 - The app draws the map itself (MapLibre + Protomaps PMTiles from R2/CDN, no backend). Snapping to the road, progress, spoken instructions and re-routing run in the app; to re-route it calls `POST /routes` again.
 - The backend proxies the private Valhalla and Photon servers: only signed-in users, only points in or near Islamabad/Rawalpindi (about 25 km of padding), 5 s timeout. Their errors become 422 (no route) or 503 (down), never raw.
-- Suggested fare = base + per km + per minute, rounded to 10 PKR, never below the minimum. Rates live in `fare_config` (seeded placeholders: car 100 + 45/km + 5/min, min 200; bike 40 + 22/km + 2/min, min 100). Only a suggestion: the rider still proposes the fare.
+- Suggested fare = base + per km + per minute, rounded to 10 PKR, never below the minimum. Rates live in `fare_config` (car 100 + 45/km + 5/min, min 200; bike 40 + 22/km + 2/min, min 100; rickshaw 70 + 32/km + 3/min, min 150; premium 150 + 60/km + 7/min, min 300). The rider proposes the fare, but it must be 70%–150% of the suggestion.
 - Search shows our own landmarks first (nearest first), then Photon results limited to the service area.
 
 | Method | Path | Who | What |
 |---|---|---|---|
 | POST | `/routes` | any user | `{ from, to, vehicleType }`: `distanceKm`, `durationSec`, `shape` (polyline6), `maneuvers` (Valhalla `type` for the app's Urdu phrases, English `instruction`) |
-| POST | `/fares/estimate` | any user | `{ pickup, dropoff, vehicleType }`: `distanceKm`, `durationMin`, `suggestedFare`, `shape` |
+| POST | `/fares/estimate` | any user | `{ pickup, dropoff, vehicleType }`: `distanceKm`, `durationMin`, `suggestedFare`, `minFare`, `maxFare`, `fareOptions` (4 picks), `shape` |
 | GET | `/places/search?q=&lat=&lng=` | any user | Up to 10 places |
 | GET | `/places/reverse?lat=&lng=` | any user | The address under a pin |
 | GET / POST | `/admin/landmarks` | ops/admin | List / add `{ name, lat, lng }` (audit-logged) |

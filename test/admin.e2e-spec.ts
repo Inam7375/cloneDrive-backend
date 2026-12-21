@@ -167,8 +167,8 @@ describe('Staff screens: ops and finance (e2e)', () => {
     const revenue = await http().get('/admin/revenue').query({ from: '2026-11-01', to: '2026-11-02' }).set(finance.dash).expect(200);
     expect(revenue.body).toEqual([
       { shiftDate: '2026-11-01', vehicleType: 'car', bills: 1, billed: 180, paid: 0, waived: 0, unpaid: 180 },
+      { shiftDate: '2026-11-02', vehicleType: 'bike', bills: 1, billed: 90, paid: 0, waived: 90, unpaid: 0 }, // types in size order
       { shiftDate: '2026-11-02', vehicleType: 'car', bills: 1, billed: 370, paid: 370, waived: 0, unpaid: 0 },
-      { shiftDate: '2026-11-02', vehicleType: 'bike', bills: 1, billed: 90, paid: 0, waived: 90, unpaid: 0 },
     ]);
     await http().get('/admin/revenue').query({ from: '2026-01-01', to: '2026-11-02' }).set(finance.dash).expect(400); // > 92 days
   });

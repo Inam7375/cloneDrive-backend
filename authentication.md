@@ -442,7 +442,7 @@ Response `200`:
 
 | Field | Rules |
 |---|---|
-| `vehicleType` | `car` or `bike` |
+| `vehicleType` | `bike` (Motorbike), `rickshaw`, `car` (Simple Small Car) or `premium` (Premium AC Car) |
 | `fullName` | 3–100 characters |
 | `gender` | `male` or `female`. Must match the profile's gender if one is set; otherwise it sets it |
 | `cnic` | 13 digits, dashes optional. Stored encrypted; the same CNIC can't register twice |

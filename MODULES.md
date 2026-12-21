@@ -4,7 +4,7 @@ This document goes through the backend one module at a time. For each module it 
 
 **Users of the system:**
 - **Rider:** the customer.
-- **Driver:** car or bike.
+- **Driver:** motorbike, rickshaw, small car or premium AC car.
 - **Staff:** use the web dashboard, in four roles:
   - `safety`: the SOS desk
   - `ops`: drivers, trips and reports
@@ -163,7 +163,7 @@ The server returns `accessToken` (15 minutes), `refreshToken` (rotating) and `de
 
 | Field | Rules |
 |---|---|
-| `vehicleType` | `car` or `bike` |
+| `vehicleType` | `bike` (Motorbike), `rickshaw`, `car` (Simple Small Car) or `premium` (Premium AC Car) |
 | `fullName` | 3–100 characters |
 | `gender` | `male` or `female` (must match the profile; it fills an unset profile gender) |
 | `cnic` | 13 digits, dashes allowed. Stored encrypted, plus a hash so one CNIC = one driver |
@@ -251,9 +251,9 @@ The server returns `accessToken` (15 minutes), `refreshToken` (rotating) and `de
 
 | Field | Rules |
 |---|---|
-| `vehicleType` | `car` or `bike` |
+| `vehicleType` | `bike` (Motorbike), `rickshaw`, `car` (Simple Small Car) or `premium` (Premium AC Car) |
 | `pickup`, `dropoff` | `{ lat, lng, address }`, inside the service area (Islamabad and Rawalpindi) |
-| `offeredFare` | 50 to 50,000 PKR, whole rupees |
+| `offeredFare` | Whole PKR, **70%–150% of our suggested fare** for that route and type (the backend routes it itself; outside: 400 `The fare must be between Rs X and Rs Y for this trip`). Raises and drivers' asks are held to the same range |
 | `womenOnly` | Optional. Only riders whose profile gender is female |
 
 The request stays open for 10 minutes. A rider can have only one open request.
@@ -441,7 +441,7 @@ The request stays open for 10 minutes. A rider can have only one open request.
 | Method | Path | Who | What |
 |---|---|---|---|
 | POST | `/routes` | user | `{ from, to, vehicleType }`: turn-by-turn route from self-hosted Valhalla (car or motorcycle) |
-| POST | `/fares/estimate` | user | `{ pickup, dropoff, vehicleType }`: suggested fare |
+| POST | `/fares/estimate` | user | `{ pickup, dropoff, vehicleType }`: `suggestedFare`, `minFare`, `maxFare` (70%/150%) and `fareOptions`: 4 quick picks, one step below the suggestion, the suggestion and two above (240 → 220, 240, 260, 280) |
 | GET | `/places/search?q&lat&lng` | user | Our own landmarks first, then Photon (OpenStreetMap), limited to the region |
 | GET | `/places/reverse?lat&lng` | user | Address for a map pin |
 | GET / POST / DELETE | `/admin/landmarks` | ops | Local names OpenStreetMap doesn't know ("Saddar bus stop"). Audit-logged |

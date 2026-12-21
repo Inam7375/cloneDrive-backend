@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -34,6 +35,8 @@ import {
 } from '../db/schema.js';
 import { FeesService } from '../fees/fees.service.js';
 import { IntegrityService } from '../integrity/integrity.js';
+import { fareRange } from '../navigation/fare-rules.js';
+import { NavigationService } from '../navigation/navigation.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { arrivalMinutes, distanceKm, kmBetween, within } from './geo.js';
 import { RatingsService, type Reputation } from './ratings.service.js';
@@ -70,6 +73,7 @@ export class RidesService {
     private readonly ratings: RatingsService,
     private readonly fees: FeesService,
     private readonly integrity: IntegrityService,
+    private readonly navigation: NavigationService,
   ) {}
 
   // ---------- Driver ----------
@@ -144,11 +148,13 @@ export class RidesService {
         riderId: rideRequests.riderId,
         pickupLat: rideRequests.pickupLat,
         pickupLng: rideRequests.pickupLng,
+        suggestedFare: rideRequests.suggestedFare,
       })
       .from(rideRequests)
       .where(and(eq(rideRequests.id, requestId), this.visibleTo(driver)));
     if (!request)
       throw new NotFoundException('Ride request not found or no longer open');
+    assertInRange(amount, request.suggestedFare);
 
     const [offer] = await this.db
       .insert(rideOffers)
@@ -198,6 +204,9 @@ export class RidesService {
       );
     if (await this.activeTrip('rider', riderId))
       throw new ConflictException('Finish your current trip first');
+    // Our own estimate, never the app's: the range can't be widened by a modified client.
+    const { suggestedFare } = await this.navigation.estimate(input.pickup, input.dropoff, input.vehicleType);
+    assertInRange(input.offeredFare, suggestedFare);
 
     let request: Request;
     try {
@@ -214,6 +223,7 @@ export class RidesService {
           dropoffLng: input.dropoff.lng,
           dropoffAddress: input.dropoff.address,
           offeredFare: input.offeredFare,
+          suggestedFare,
           expiresAt: new Date(now.getTime() + REQUEST_TTL_MS),
         })
         .returning();
@@ -384,6 +394,11 @@ export class RidesService {
    */
   async raiseFare(riderId: string, requestId: string, offeredFare: number) {
     const now = new Date();
+    const [current] = await this.db
+      .select({ suggestedFare: rideRequests.suggestedFare })
+      .from(rideRequests)
+      .where(and(eq(rideRequests.id, requestId), eq(rideRequests.riderId, riderId)));
+    if (current) assertInRange(offeredFare, current.suggestedFare);
     const [request] = await this.db
       .update(rideRequests)
       .set({ offeredFare, expiresAt: new Date(now.getTime() + REQUEST_TTL_MS) })
@@ -626,6 +641,14 @@ export class RidesService {
     } = getTableColumns(rideRequests);
     return columns;
   }
+}
+
+/** 400 unless the amount is within 70%-150% of the route's suggested fare. Requests from before the rule have none. */
+function assertInRange(amount: number, suggested: number | null) {
+  if (suggested === null) return;
+  const { minFare, maxFare } = fareRange(suggested);
+  if (amount < minFare || amount > maxFare)
+    throw new BadRequestException(`The fare must be between Rs ${minFare} and Rs ${maxFare} for this trip`);
 }
 
 const pickupOf = (r: { pickupLat: number; pickupLng: number }) => ({
