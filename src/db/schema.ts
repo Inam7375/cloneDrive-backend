@@ -358,6 +358,7 @@ export const feeBills = pgTable(
     vehicleType: vehicleType('vehicle_type').notNull(),
     earnings: integer().notNull(),
     fee: integer().notNull(),
+    capped: boolean().notNull().default(false), // the day's fee reached the cap (counts toward the cap streak)
     billRef: text('bill_ref').notNull().unique(), // our payment reference for this day (FEE...)
     status: feeBillStatus().notNull().default('unpaid'),
     paidAt: timestamp('paid_at', { withTimezone: true }),

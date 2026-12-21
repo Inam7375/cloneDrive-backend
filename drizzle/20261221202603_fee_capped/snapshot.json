@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "cb7ec980-130a-4537-ab7f-5c08e50b876f",
+  "prevIds": [
+    "a93b5367-eee7-43ba-beb3-c497f9de6dc5"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "fee_bills",
+        "capped"
+      ],
+      "writes": [
+        "s|col|public.fee_bills.capped",
+        "n|col|public.fee_bills.capped",
+        "e|col|public.fee_bills.capped"
+      ],
+      "reads": [
+        "n|tbl|public.fee_bills",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "fee_bills",
+        "name": "capped",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

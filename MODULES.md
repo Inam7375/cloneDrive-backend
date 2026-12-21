@@ -488,6 +488,7 @@ The payment company isn't chosen yet: a stand-in gives `https://pay.invalid/chec
 | Method | Path | Who | What |
 |---|---|---|---|
 | GET | `/driver/fees` | approved driver | `vehicleType`, `percent`, `dailyCap`, `ridesToday`, `earningsToday`, `feeToday`, `capReached`, unpaid days (each with `blocksAt`), `unpaidTotal`, `blocked`, `blocksInDays` |
+| GET | `/driver/ranking` | approved driver | The Ranking screen: `tier` (`bronze`/`silver`/`gold`/`platinum`), `behaviourScore` (rating average), `ratings`, `cancelRate`, `completedRides`, `capStreak` (days in a row the cap was filled, today included once filled), `feeToday`, `dailyCap`. Tiers: Silver 50+ rides, ≥4.5, cancels ≤10%; Gold 200+, ≥4.7, ≤5%; Platinum 500+, ≥4.8, ≤3%. A badge only |
 | POST | `/driver/fees/top-up` | approved driver (10 per 10 min) | `{ ref, amount, days, checkoutUrl }`. 409 `Nothing to pay` when nothing is owed |
 | POST | `/webhooks/payments` | public, signed | Payment notice: `{ txnId, billRef, amount, paidAt }`; `billRef` is a top-up's `TOP…` (or one day's `FEE…`) |
 

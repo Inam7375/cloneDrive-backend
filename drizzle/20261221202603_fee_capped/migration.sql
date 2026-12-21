@@ -1,0 +1,1 @@
+ALTER TABLE "fee_bills" ADD COLUMN "capped" boolean DEFAULT false NOT NULL;

@@ -62,7 +62,8 @@ export class FeesService {
 
     let created = 0;
     for (const row of earnings) {
-      const fee = feeFor(row.fares, rules[row.vehicleType]);
+      const rule = rules[row.vehicleType];
+      const fee = feeFor(row.fares, rule);
       if (!fee) continue;
       const [existing] = await this.db
         .select({ id: feeBills.id })
@@ -72,7 +73,7 @@ export class FeesService {
       try {
         const inserted = await this.db
           .insert(feeBills)
-          .values({ driverId: row.driverId, shiftDate, vehicleType: row.vehicleType, earnings: row.earnings, fee, billRef: newRef('FEE') })
+          .values({ driverId: row.driverId, shiftDate, vehicleType: row.vehicleType, earnings: row.earnings, fee, capped: fee >= rule.dailyCap, billRef: newRef('FEE') })
           .onConflictDoNothing()
           .returning({ id: feeBills.id });
         created += inserted.length;
@@ -123,6 +124,21 @@ export class FeesService {
       sent++;
     }
     return sent;
+  }
+
+  /** Days in a row the driver filled the cap, ending yesterday, plus today once today's cap is filled. */
+  async capStreak(driverId: string, capReachedToday: boolean, now = new Date()) {
+    const capped = new Set(
+      (
+        await this.db
+          .select({ shiftDate: feeBills.shiftDate })
+          .from(feeBills)
+          .where(and(eq(feeBills.driverId, driverId), eq(feeBills.capped, true), gte(feeBills.shiftDate, addDays(shiftDateOf(now), -366))))
+      ).map((b) => b.shiftDate),
+    );
+    let streak = capReachedToday ? 1 : 0;
+    for (let day = addDays(shiftDateOf(now), -1); capped.has(day); day = addDays(day, -1)) streak++;
+    return streak;
   }
 
   async isBlocked(driverId: string, now = new Date()) {

@@ -12,6 +12,7 @@ import { CurrentUser } from '@nestjs/authentication';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import { IntegrityService } from '../integrity/integrity.js';
+import { RankingService } from './ranking.js';
 import { RidesService } from './rides.service.js';
 import {
   cancelRequestSchema,
@@ -112,7 +113,14 @@ export class DriverRidesController {
   constructor(
     private readonly rides: RidesService,
     private readonly integrity: IntegrityService,
+    private readonly ranking: RankingService,
   ) {}
+
+  /** The Ranking screen: tier, Behaviour Score, cancel %, rides, cap streak. */
+  @Get('ranking')
+  rank(@CurrentUser('id') driverId: string) {
+    return this.ranking.of(driverId);
+  }
 
   /** For the Play Integrity token sent with the next offline → online location. */
   @Get('integrity-nonce')
