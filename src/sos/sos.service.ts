@@ -122,6 +122,22 @@ export class SosService {
     return { ok: true };
   }
 
+  /**
+   * "I'm safe" from the person who pressed SOS. Only a flag for the Safety Desk: the incident stays open until staff
+   * close it, because someone can be forced to tap it.
+   */
+  async markSafe(userId: string, incidentId: string) {
+    const [incident] = await this.db
+      .update(sosIncidents)
+      .set({ safeAt: sql`coalesce(${sosIncidents.safeAt}, now())` })
+      .where(and(eq(sosIncidents.id, incidentId), eq(sosIncidents.triggeredBy, userId), inArray(sosIncidents.status, LIVE)))
+      .returning({ safeAt: sosIncidents.safeAt });
+    if (!incident) throw new NotFoundException('No live incident you started with this id');
+    await this.db.insert(auditLog).values({ actorId: userId, action: 'sos.marked_safe', target: `sos:${incidentId}` });
+    this.realtime.notifyStaff('sos.safe', { id: incidentId, safeAt: incident.safeAt });
+    return { status: 'open' as const, safeAt: incident.safeAt };
+  }
+
   /** The driver's publish-only token for the SOS video room. */
   async streamToken(driverId: string, incidentId: string) {
     const incident = await this.liveIncidentOf(driverId, incidentId);
@@ -255,6 +271,7 @@ export class SosService {
         agentId: sosIncidents.agentId,
         outcome: sosIncidents.outcome,
         openedAt: sosIncidents.openedAt,
+        safeAt: sosIncidents.safeAt,
         driverSuspendedAt: sosIncidents.driverSuspendedAt,
       })
       .from(sosIncidents)

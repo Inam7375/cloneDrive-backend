@@ -280,10 +280,10 @@ The request stays open for 10 minutes. A rider can have only one open request.
 | POST | `/rides/:id/offers/:offerId/accept` | the rider | Pick a driver: creates the trip |
 | POST | `/rides/:id/offers/:offerId/decline` | the rider | Hide that driver's offer (they can't see the request again) |
 | PUT | `/rides/:id/fare` | the rider | `{ offeredFare }`: raise only; resets the 10 minutes; drivers are told |
-| POST | `/rides/:id/cancel` | the rider | Cancel the request |
+| POST | `/rides/:id/cancel` | the rider | Cancel the request. Optional `{ reason, note }`: `plans_changed`, `fare_wrong`, `other`; note up to 300 characters |
 | GET | `/driver/integrity-nonce` | driver | Nonce for the go-online device check |
 | PUT | `/driver/location` | driver | Heartbeat, online and offline |
-| GET | `/driver/ride-requests` | driver | Open requests within 5 km for this vehicle type |
+| GET | `/driver/ride-requests` | driver | Open requests within 5 km for this vehicle type, each with `rider.rating` (stars and cancel rate, no identity) |
 | POST | `/driver/ride-requests/:id/offers` | driver | Offer a price |
 
 **Stored:** `ride_requests`, `ride_offers` and `driver_locations`.
@@ -308,18 +308,20 @@ The request stays open for 10 minutes. A rider can have only one open request.
 | `arrive` | driver | `driver_assigned` → `driver_arrived` |
 | `start` | driver | → `in_progress` |
 | `complete` | driver | → `completed` |
-| `cancel` | either | before `in_progress` |
+| `cancel` | either | before `in_progress`. Own route, see below |
+| `no_show` | driver | `driver_arrived`, **5 minutes** after arriving → `cancelled`. Counts as the **rider's** cancellation (`cancelledBy` = rider, `cancelReason` = `no_show`). Too early: 409 `Wait 5 minutes at pickup before reporting a no-show` |
 | `confirm` | rider | after `completed` (helps catch fake trips) |
 
 ### Endpoints
 
 | Method | Path | Who | What |
 |---|---|---|---|
-| GET | `/trips/current` | rider or driver | The active trip: pickup, drop-off, driver card, and the driver's live position (rider only) |
-| GET | `/trips/history?as=rider\|driver&page` | user | Past trips, 20 a page. A driver sees no rider identity and no per-trip stars |
+| GET | `/trips/current` | rider or driver | The active trip: pickup, drop-off, driver card, and the driver's live position (rider only). The driver also gets `rider.rating` |
+| GET | `/trips/history?as=rider\|driver&page` | user | Past trips, 20 a page, with `cancelReason`, `myRating` (the stars this user gave) and `canRate`. A driver sees no rider identity and never the rider's stars |
+| POST | `/trips/:id/cancel` | either | Cancel before the ride starts. Optional `{ reason, note }`. Rider reasons: `plans_changed`, `wrong_pickup`, `long_wait`, `other`. Driver reasons: `vehicle_problem`, `cant_do_ride`, `other`. Another side's reason gets 400. The `trip.updated` event carries `cancelledBy` (`rider`/`driver`) and `cancelReason`, so the other app can ask "Were you pressured to cancel?" |
 | POST | `/trips/:id/:action` | see above | Move the trip along |
 
-**Stored:** `trips` (fare, status, times, who cancelled).
+**Stored:** `trips` (fare, status, times, who cancelled, cancel reason and note) and the request's cancel reason in `ride_requests`.
 
 ---
 
@@ -329,20 +331,22 @@ The request stays open for 10 minutes. A rider can have only one open request.
 
 ### Rating form (`POST /trips/:id/rating`)
 - **Fields:** `stars` (1–5) and an optional `comment` (up to 300 characters).
-- **Rules:** only the rider, only on a completed trip, within 7 days, once.
-- **Display:** drivers show an average and a count.
+- **Rules:** the rider rates the driver, and the driver rates the rider: only on a completed trip, within 7 days, once each.
+- **Display:** `rating: { average, count, cancelRate }` on driver cards (riders see it) and on requests and the current trip (drivers see the rider's). `cancelRate` is the % of their completed or cancelled trips in the last 90 days that they cancelled (a no-show counts against the rider), `null` with no trips. Nobody sees a single rating, only staff.
 
 ### Report-a-problem form (`POST /trips/:id/report`)
 
 | Field | Rules |
 |---|---|
-| `category` | `unsafe_driving`, `harassment`, `rude_behaviour`, `asked_more_money`, `wrong_vehicle_or_driver`, `other` |
-| `details` | 10–1000 characters |
+| `category` | `unsafe_driving`, `harassment`, `rude_behaviour`, `asked_more_money`, `wrong_vehicle_or_driver`, `pressured_to_cancel`, `other` |
+| `details` | 10–1000 characters. Optional for `pressured_to_cancel` |
+
+`pressured_to_cancel` is the one-tap "Were you pressured to cancel?" report, only on a **cancelled** trip (otherwise 409).
 
 - Either side can report, once per trip.
 - The report goes to the ops queue (module 15).
 
-**Stored:** `trip_ratings` and `trip_reports` (with resolution, who closed it and when).
+**Stored:** `trip_ratings` (rider → driver), `rider_ratings` (driver → rider) and `trip_reports` (with resolution, who closed it and when).
 
 ---
 
@@ -393,6 +397,7 @@ The request stays open for 10 minutes. A rider can have only one open request.
 - **Trusted contacts** (`PUT /me/trusted-contacts`): up to 3 `{ name, phone }` (Pakistani mobile), each phone only once.
 - **Trigger** (`POST /sos`): `{ tripId, lat, lng }`.
 - **Location updates** (`POST /sos/:id/location`): `{ lat, lng }`.
+- **"I'm safe"** (`POST /sos/:id/safe`): only the person who pressed SOS. Sets `safeAt` (the first tap's time), alerts staff (`sos.safe`) and is audit-logged. The incident **stays open** until an agent closes it, because someone can be forced to tap it.
 - **Recording upload slot** (`POST /sos/:id/recordings`): content type and size; returns a signed upload link.
 - **Close (agent):** `outcome` (`false_alarm`, `warning`, `ban`, `police_case`) and `notes` (5–2000 characters).
 
@@ -403,6 +408,7 @@ The request stays open for 10 minutes. A rider can have only one open request.
 | GET / PUT | `/me/trusted-contacts` | user | Contacts who get the SMS |
 | POST | `/sos` | rider or driver of a trip | Open (or return the running) incident |
 | POST | `/sos/:id/location` | participant | Live position |
+| POST | `/sos/:id/safe` | who pressed SOS | "I'm safe": flags it, doesn't close it |
 | POST | `/sos/:id/stream-token` | driver | LiveKit publish token |
 | POST | `/sos/:id/recordings` | participant | Upload slot |
 | GET | `/track/:token` | public | Positions for trusted contacts; gone when closed |
@@ -526,7 +532,7 @@ The request stays open for 10 minutes. A rider can have only one open request.
 | Method | Path | What |
 |---|---|---|
 | GET | `/admin/trips?status&phone&from&to&page` | Trips, newest first. Filter by rider's or driver's phone and Pakistan dates. No phones in the list |
-| GET | `/admin/trips/:id` | Full trip: both phones, car, times, rating, reports, **decrypted chat**, SOS links. Audit-logged |
+| GET | `/admin/trips/:id` | Full trip: both phones, car, times, cancel reason and note, both ratings (`rating`, `riderRating`), reports, **decrypted chat**, SOS links. Audit-logged |
 | GET | `/admin/reports?status&page` | The report queue, oldest open first |
 | POST | `/admin/reports/:id/close` | `{ resolution }`: what was found and done |
 | POST | `/admin/drivers/:id/suspend` | `{ reason }`: offline at once, no going online, the driver is notified |

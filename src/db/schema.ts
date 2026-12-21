@@ -222,6 +222,18 @@ export const fakeGpsFlags = pgTable(
 );
 
 export const RIDE_REQUEST_STATUSES = ['open', 'accepted', 'cancelled', 'expired'] as const;
+// Why a request or trip was cancelled. no_show: the driver waited at pickup; it counts as the rider's cancellation.
+export const CANCEL_REASONS = [
+  'plans_changed',
+  'fare_wrong',
+  'wrong_pickup',
+  'long_wait',
+  'vehicle_problem',
+  'cant_do_ride',
+  'no_show',
+  'other',
+] as const;
+export const cancelReason = pgEnum('cancel_reason', CANCEL_REASONS);
 export const rideRequestStatus = pgEnum('ride_request_status', RIDE_REQUEST_STATUSES);
 
 export const rideRequests = pgTable(
@@ -239,6 +251,8 @@ export const rideRequests = pgTable(
     dropoffAddress: text('dropoff_address').notNull(),
     offeredFare: integer('offered_fare').notNull(), // whole PKR
     status: rideRequestStatus().notNull().default('open'),
+    cancelReason: cancelReason('cancel_reason'),
+    cancelNote: text('cancel_note'),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: createdAt(),
   },
@@ -277,6 +291,8 @@ export const trips = pgTable(
     agreedFare: integer('agreed_fare').notNull(), // whole PKR, paid in cash
     status: tripStatus().notNull().default('driver_assigned'),
     cancelledBy: uuid('cancelled_by').references(() => users.id),
+    cancelReason: cancelReason('cancel_reason'),
+    cancelNote: text('cancel_note'),
     riderConfirmedEnd: boolean('rider_confirmed_end').notNull().default(false),
     arrivedAt: timestamp('arrived_at', { withTimezone: true }),
     startedAt: timestamp('started_at', { withTimezone: true }),
@@ -423,6 +439,7 @@ export const sosIncidents = pgTable(
     driverSuspendedAt: timestamp('driver_suspended_at', { withTimezone: true }), // auto-suspended because the stream stopped
     openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
     acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    safeAt: timestamp('safe_at', { withTimezone: true }), // the person who pressed SOS said "I'm safe"; staff still close it
     closedAt: timestamp('closed_at', { withTimezone: true }),
   },
   (t) => [
@@ -501,12 +518,27 @@ export const tripRatings = pgTable(
   (t) => [index('trip_ratings_driver_idx').on(t.driverId)],
 );
 
+// The driver rates the rider once per completed trip. Riders' averages show to drivers on requests and trips.
+export const riderRatings = pgTable(
+  'rider_ratings',
+  {
+    tripId: uuid('trip_id').primaryKey().references(() => trips.id), // one rating per trip
+    riderId: uuid('rider_id').notNull().references(() => users.id),
+    driverId: uuid('driver_id').notNull().references(() => users.id),
+    stars: integer().notNull(),
+    comment: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('rider_ratings_rider_idx').on(t.riderId)],
+);
+
 export const REPORT_CATEGORIES = [
   'unsafe_driving',
   'harassment',
   'rude_behaviour',
   'asked_more_money',
   'wrong_vehicle_or_driver',
+  'pressured_to_cancel', // the other side pushed this person to cancel (so the cancellation counts against them)
   'other',
 ] as const;
 export const reportCategory = pgEnum('report_category', REPORT_CATEGORIES);

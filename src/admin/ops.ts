@@ -30,6 +30,7 @@ import {
   sosIncidents,
   TRIP_STATUSES,
   tripMessages,
+  riderRatings,
   tripRatings,
   tripReports,
   trips,
@@ -99,13 +100,14 @@ export class OpsService {
     const rider = alias(users, 'rider');
     const driver = alias(users, 'driver');
     const [row] = await this.db
-      .select({ trip: trips, request: rideRequests, rider, driver, application: driverApplications, rating: tripRatings })
+      .select({ trip: trips, request: rideRequests, rider, driver, application: driverApplications, rating: tripRatings, riderRating: riderRatings })
       .from(trips)
       .innerJoin(rideRequests, eq(rideRequests.id, trips.rideRequestId))
       .innerJoin(rider, eq(rider.id, trips.riderId))
       .innerJoin(driver, eq(driver.id, trips.driverId))
       .innerJoin(driverApplications, eq(driverApplications.userId, trips.driverId))
       .leftJoin(tripRatings, eq(tripRatings.tripId, trips.id))
+      .leftJoin(riderRatings, eq(riderRatings.tripId, trips.id))
       .where(eq(trips.id, tripId));
     if (!row) throw new NotFoundException();
     const [reports, messages, incidents] = await Promise.all([
@@ -137,7 +139,8 @@ export class OpsService {
         suspendedReason: a.suspendedReason,
       },
       cancelledBy: trip.cancelledBy ? side(trip.cancelledBy) : null,
-      rating: row.rating ? { stars: row.rating.stars, comment: row.rating.comment } : null,
+      rating: row.rating ? { stars: row.rating.stars, comment: row.rating.comment } : null, // the rider's, of the driver
+      riderRating: row.riderRating ? { stars: row.riderRating.stars, comment: row.riderRating.comment } : null, // the driver's, of the rider
       reports: reports.map((r) => ({ id: r.id, by: side(r.reporterId), category: r.category, details: r.details, status: r.status, resolution: r.resolution, createdAt: r.createdAt })),
       messages: messages.map((m) => ({ from: side(m.senderId), text: this.cipher.decrypt(m.sealed), at: m.createdAt })),
       sos: incidents,

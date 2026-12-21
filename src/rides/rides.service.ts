@@ -36,7 +36,7 @@ import { FeesService } from '../fees/fees.service.js';
 import { IntegrityService } from '../integrity/integrity.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { arrivalMinutes, distanceKm, kmBetween, within } from './geo.js';
-import { RatingsService, type DriverRating } from './ratings.service.js';
+import { RatingsService, type Reputation } from './ratings.service.js';
 import type { CreateRide, DriverLocation } from './rides.schemas.js';
 
 const REQUEST_TTL_MS = 10 * 60_000;
@@ -108,9 +108,10 @@ export class RidesService {
 
   async nearbyRequests(driverId: string) {
     const driver = await this.onlineDriver(driverId);
-    return this.db
+    const rows = await this.db
       .select({
         ...this.requestColumns(),
+        riderId: rideRequests.riderId,
         distanceKm: distanceKm(
           rideRequests.pickupLat,
           rideRequests.pickupLng,
@@ -131,6 +132,8 @@ export class RidesService {
         ),
       )
       .limit(50);
+    const riders = await this.ratings.ofRiders([...new Set(rows.map((r) => r.riderId))]);
+    return rows.map(({ riderId, ...r }) => ({ ...r, rider: { rating: riders.get(riderId) } }));
   }
 
   /** Accept the rider's fare (same amount) or counter with another. One live offer per driver per request. */
@@ -225,7 +228,7 @@ export class RidesService {
     this.realtime.notify(
       nearby.map((d) => d.id),
       'ride.requested',
-      view,
+      await this.forDrivers(request),
     );
     return view;
   }
@@ -344,10 +347,10 @@ export class RidesService {
     return result.trip;
   }
 
-  async cancelRequest(riderId: string, requestId: string) {
+  async cancelRequest(riderId: string, requestId: string, { reason, note }: { reason?: Request['cancelReason']; note?: string }) {
     const [request] = await this.db
       .update(rideRequests)
-      .set({ status: 'cancelled' })
+      .set({ status: 'cancelled', cancelReason: reason ?? null, cancelNote: note || null })
       .where(
         and(
           eq(rideRequests.id, requestId),
@@ -403,7 +406,7 @@ export class RidesService {
     this.realtime.notify(
       nearby.map((d) => d.id),
       'ride.updated',
-      view,
+      await this.forDrivers(request),
     );
     return view;
   }
@@ -609,6 +612,11 @@ export class RidesService {
     )!;
   }
 
+  /** A request as drivers see it: no rider identity, but the rider's stars and cancel rate. */
+  private async forDrivers(request: Request) {
+    return { ...requestView(request), rider: { rating: (await this.ratings.ofRiders([request.riderId])).get(request.riderId) } };
+  }
+
   private requestColumns() {
     const {
       riderId: _riderId,
@@ -631,7 +639,7 @@ function requestView({ riderId: _riderId, ...request }: Request) {
 }
 
 /** A driver as the rider sees them: first name and the vehicle to look for. No phone, no CNIC. */
-export function driverCard(d: typeof driverApplications.$inferSelect, rating?: DriverRating) {
+export function driverCard(d: typeof driverApplications.$inferSelect, rating?: Reputation) {
   return {
     rating,
     firstName: d.fullName.split(' ')[0],

@@ -14,6 +14,9 @@ import { z } from 'zod';
 import { IntegrityService } from '../integrity/integrity.js';
 import { RidesService } from './rides.service.js';
 import {
+  cancelRequestSchema,
+  cancelTripSchema,
+  type CancelTrip,
   createRideSchema,
   fareSchema,
   historySchema,
@@ -84,8 +87,9 @@ export class RiderRidesController {
   cancel(
     @CurrentUser('id') riderId: string,
     @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: cancelRequestSchema }) body: z.infer<typeof cancelRequestSchema>,
   ) {
-    return this.rides.cancelRequest(riderId, id);
+    return this.rides.cancelRequest(riderId, id, body);
   }
 }
 
@@ -205,7 +209,18 @@ export class TripsController {
     return this.ratings.report(userId, id, body);
   }
 
-  /** arrive | start | complete (driver), cancel (either, before start), confirm (rider, after complete). */
+  /** Either side, before the ride starts, with an optional reason and note. */
+  @Post(':id/cancel')
+  @HttpCode(200)
+  cancelTrip(
+    @CurrentUser('id') userId: string,
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: cancelTripSchema }) body: CancelTrip,
+  ) {
+    return this.trips.act(userId, id, 'cancel', body);
+  }
+
+  /** arrive | start | complete | no_show (driver), confirm (rider, after complete). */
   @Post(':id/:action')
   @HttpCode(200)
   act(
