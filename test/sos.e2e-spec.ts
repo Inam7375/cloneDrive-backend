@@ -79,7 +79,19 @@ describe('SOS (e2e)', () => {
         .where(eq(driverApplications.userId, id))
     )[0];
 
-  it('keeps up to 3 trusted contacts, normalised, never yourself', async () => {
+  it('driver SOS: the driver\'s own contacts and the rider\'s contacts both get the link', async () => {
+    const { rider, driver, trip } = await onTrip();
+    const set = (auth: string, phone: string) =>
+      http().put('/me/trusted-contacts').set('authorization', auth).send({ contacts: [{ name: 'Family', phone }] }).expect(200);
+    await set(rider.auth, '03221234567');
+    await set(driver.auth, '03331234567');
+    await trigger(driver.auth, trip.id).expect(201);
+    const to = (phone: string) => ctx.sms.filter((s) => s.phone === phone).map((s) => s.message);
+    expect(to('+923331234567')).toEqual([expect.stringMatching(new RegExp(`^EMERGENCY: \\${driver.phone} pressed SOS during a ride they were driving\\. Live location: `))]);
+    expect(to('+923221234567')).toEqual([expect.stringMatching(new RegExp(`^EMERGENCY: SOS was pressed during \\${rider.phone}'s ride\\.`))]);
+  });
+
+  it('keeps up to 5 trusted contacts, normalised, never yourself', async () => {
     const u = await makeUser(app, ctx.db);
     const put = (contacts: object[]) =>
       http()
@@ -89,7 +101,7 @@ describe('SOS (e2e)', () => {
     const ok = await put([{ name: 'Ammi', phone: '0300 1234567' }]).expect(200);
     expect(ok.body).toEqual([{ name: 'Ammi', phone: '+923001234567' }]);
     await put(
-      Array.from({ length: 4 }, (_, i) => ({
+      Array.from({ length: 6 }, (_, i) => ({
         name: `C${i}`,
         phone: `+92300000000${i}`,
       })),

@@ -1,11 +1,11 @@
 import { Body, Controller, Get, Injectable, Module, Put } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { asc, eq } from 'drizzle-orm';
+import { asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { FieldCipher } from '../common/field-cipher.js';
 import type { Database } from '../db/database.js';
-import { savedPlaces } from '../db/schema.js';
+import { rideRequests, savedPlaces } from '../db/schema.js';
 
 const place = z.strictObject({
   kind: z.enum(['home', 'work', 'other']),
@@ -40,6 +40,22 @@ export class PlacesService {
     return rows.map((r) => ({ kind: r.kind, ...(JSON.parse(this.cipher.decrypt(r.sealed)) as Omit<Place, 'kind'>) }));
   }
 
+  /** The "Recent" list on the pickup and destination screens: the last 5 different places from their own requests. */
+  async recent(userId: string) {
+    const rows = await this.db
+      .select({
+        pickup: { address: rideRequests.pickupAddress, lat: rideRequests.pickupLat, lng: rideRequests.pickupLng },
+        dropoff: { address: rideRequests.dropoffAddress, lat: rideRequests.dropoffLat, lng: rideRequests.dropoffLng },
+      })
+      .from(rideRequests)
+      .where(eq(rideRequests.riderId, userId))
+      .orderBy(desc(rideRequests.createdAt))
+      .limit(30);
+    const seen = new Map<string, { address: string; lat: number; lng: number }>();
+    for (const r of rows) for (const p of [r.dropoff, r.pickup]) if (!seen.has(p.address)) seen.set(p.address, p);
+    return [...seen.values()].slice(0, 5);
+  }
+
   /** Replaces the whole list, in the order given (max 10, one home, one work: enforced by the schema). */
   async set(userId: string, places: Place[]) {
     await this.db.transaction(async (tx) => {
@@ -65,6 +81,11 @@ export class PlacesController {
   @Get()
   list(@CurrentUser('id') userId: string) {
     return this.places.list(userId);
+  }
+
+  @Get('recent')
+  recent(@CurrentUser('id') userId: string) {
+    return this.places.recent(userId);
   }
 
   @Put()

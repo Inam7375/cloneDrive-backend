@@ -104,7 +104,7 @@ describe('Trip history (e2e)', () => {
     expect(f.driver).not.toHaveProperty('phone');
   });
 
-  it('driver: trips driven, with no rider identity and no per-trip stars', async () => {
+  it('driver: trips driven, with no rider identity and never the rider\'s stars', async () => {
     const rider = await makeUser(app, t.db);
     const driver = await makeDriver(app, t.db);
     const id = await trip(rider.id, driver.id);
@@ -113,9 +113,12 @@ describe('Trip history (e2e)', () => {
     const { body } = await history(driver.auth, 'as=driver').expect(200);
     expect(body.trips).toHaveLength(1);
     const [d] = body.trips;
-    expect(d).toMatchObject({ id, role: 'driver', status: 'completed', reported: false });
-    for (const hidden of ['driver', 'myRating', 'canRate', 'riderId', 'rider']) expect(d).not.toHaveProperty(hidden);
+    expect(d).toMatchObject({ id, role: 'driver', status: 'completed', reported: false, myRating: null, canRate: true });
+    for (const hidden of ['driver', 'riderId', 'rider']) expect(d).not.toHaveProperty(hidden);
     expect(JSON.stringify(d)).not.toContain(rider.id);
+    // myRating is the stars the driver gave the rider, never the rider's 1 star.
+    await http().post(`/trips/${id}/rating`).set('authorization', driver.auth).send({ stars: 4 }).expect(200);
+    expect((await history(driver.auth, 'as=driver').expect(200)).body.trips[0]).toMatchObject({ myRating: 4, canRate: false });
     expect((await history(rider.auth, 'as=driver').expect(200)).body.trips).toEqual([]); // drove nothing
   });
 

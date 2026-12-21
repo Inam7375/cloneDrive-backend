@@ -1,0 +1,102 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "3f75c012-4095-4941-9a3d-3269712b3a43",
+  "prevIds": [
+    "74216cd3-61b6-41f6-bf4f-89e2afa6866c"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "ride_requests",
+        "suggested_fare"
+      ],
+      "writes": [
+        "s|col|public.ride_requests.suggested_fare",
+        "n|col|public.ride_requests.suggested_fare",
+        "e|col|public.ride_requests.suggested_fare"
+      ],
+      "reads": [
+        "n|tbl|public.ride_requests",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "recreate_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "vehicle_type"
+      ],
+      "writes": [
+        "s|enum|public.vehicle_type",
+        "n|enum|public.vehicle_type",
+        "e|enum|public.vehicle_type",
+        "n|type|public.vehicle_type",
+        "s|colprop|public.driver_applications.vehicle_type.type",
+        "s|colprop|public.driver_applications.vehicle_type.default",
+        "s|colprop|public.ride_requests.vehicle_type.type",
+        "s|colprop|public.ride_requests.vehicle_type.default",
+        "s|colprop|public.fee_bills.vehicle_type.type",
+        "s|colprop|public.fee_bills.vehicle_type.default",
+        "s|colprop|public.fee_config.vehicle_type.type",
+        "s|colprop|public.fee_config.vehicle_type.default",
+        "s|colprop|public.fare_config.vehicle_type.type",
+        "s|colprop|public.fare_config.vehicle_type.default"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|tbl|public.driver_applications",
+        "n|sch|public",
+        "n|col|public.driver_applications.vehicle_type",
+        "n|tbl|public.ride_requests",
+        "n|sch|public",
+        "n|col|public.ride_requests.vehicle_type",
+        "n|tbl|public.fee_bills",
+        "n|sch|public",
+        "n|col|public.fee_bills.vehicle_type",
+        "n|tbl|public.fee_config",
+        "n|sch|public",
+        "n|col|public.fee_config.vehicle_type",
+        "n|tbl|public.fare_config",
+        "n|sch|public",
+        "n|col|public.fare_config.vehicle_type"
+      ],
+      "sqlHash": "b651154a123d44fe"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ride_requests",
+        "name": "suggested_fare",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "enums\u0000[\"public\",\"vehicle_type\"]",
+      "set": {
+        "values": [
+          "bike",
+          "rickshaw",
+          "car",
+          "premium"
+        ]
+      }
+    }
+  ]
+}

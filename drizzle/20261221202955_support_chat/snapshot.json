@@ -1,0 +1,271 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "efbd0737-42b3-4c95-954c-be1fb3f283d2",
+  "prevIds": [
+    "cb7ec980-130a-4537-ab7f-5c08e50b876f"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "support_messages"
+      ],
+      "writes": [
+        "s|tbl|public.support_messages",
+        "n|tbl|public.support_messages",
+        "e|tbl|public.support_messages",
+        "n|rel|public.support_messages",
+        "n|type|public.support_messages",
+        "n|rel|public.support_messages_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "support_messages",
+        "support_messages_user_idx"
+      ],
+      "writes": [
+        "s|idx|public.support_messages_user_idx",
+        "n|idx|public.support_messages_user_idx",
+        "e|idx|public.support_messages_user_idx",
+        "n|rel|public.support_messages_user_idx"
+      ],
+      "reads": [
+        "n|tbl|public.support_messages",
+        "n|sch|public",
+        "n|col|public.support_messages.user_id",
+        "n|col|public.support_messages.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "support_messages"
+      ],
+      "writes": [
+        "s|fk|public.support_messages.support_messages_user_id_users_id_fkey",
+        "n|fk|public.support_messages.support_messages_user_id_users_id_fkey",
+        "e|fk|public.support_messages.support_messages_user_id_users_id_fkey",
+        "n|con|public.support_messages.support_messages_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.support_messages",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.support_messages.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "support_messages"
+      ],
+      "writes": [
+        "s|fk|public.support_messages.support_messages_staff_id_users_id_fkey",
+        "n|fk|public.support_messages.support_messages_staff_id_users_id_fkey",
+        "e|fk|public.support_messages.support_messages_staff_id_users_id_fkey",
+        "n|con|public.support_messages.support_messages_staff_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.support_messages",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.support_messages.staff_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "support_messages",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "support_messages",
+        "name": "id",
+        "type": "bigserial",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "support_messages",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "support_messages",
+        "name": "staff_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "support_messages",
+        "name": "sealed",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "support_messages",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "support_messages",
+        "name": "support_messages_user_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "support_messages",
+        "name": "support_messages_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "support_messages",
+        "name": "support_messages_staff_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "staff_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "support_messages",
+        "name": "support_messages_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

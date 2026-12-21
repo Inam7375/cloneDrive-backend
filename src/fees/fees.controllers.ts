@@ -31,6 +31,13 @@ export class DriverFeesController {
   summary(@CurrentUser('id') driverId: string) {
     return this.fees.summary(driverId);
   }
+
+  /** Start paying every unpaid day in one checkout; the payment company confirms on the webhook. */
+  @Post('top-up')
+  @Throttle({ default: { limit: 10, ttl: 600_000 } })
+  topUp(@CurrentUser('id') driverId: string) {
+    return this.fees.topUp(driverId);
+  }
 }
 
 const noticeSchema = z.strictObject({

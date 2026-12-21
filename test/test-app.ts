@@ -1,7 +1,7 @@
 import { createHmac, createSign, generateKeyPairSync, randomBytes, randomInt } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { SessionService, TokenService } from '@nestjs/authentication';
+import { PasswordHasher, SessionService, TokenService } from '@nestjs/authentication';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { PGlite } from '@electric-sql/pglite';
@@ -129,6 +129,8 @@ export async function createTestApp() {
     .useValue(firebaseVerifier('ride-test', firebaseKeys.publicKey))
     .overrideProvider(ThrottlerGuard)
     .useValue({ canActivate: () => true })
+    .overrideProvider(PasswordHasher)
+    .useValue(new PasswordHasher({ logN: 10 })) // cheap hashes in tests; production keeps the default cost
     .compile();
   const app: INestApplication = moduleRef.createNestApplication({
     rawBody: true,
@@ -183,7 +185,7 @@ export const TEST_JPEG = Buffer.concat([
 export async function makeDriver(
   app: INestApplication,
   db: TestDb,
-  opts: { vehicleType?: 'car' | 'bike'; gender?: 'male' | 'female' } = {},
+  opts: { vehicleType?: 'bike' | 'rickshaw' | 'car' | 'premium'; gender?: 'male' | 'female' } = {},
 ) {
   const user = await makeUser(app, db);
   await db.insert(driverApplications).values({
@@ -240,3 +242,12 @@ export function totp(secret: string, steps = 0) {
   return ((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).toString().padStart(6, '0');
 }
 
+
+/** Answers every Valhalla route with 8 km / 15 min (a car's suggested fare is then 540, range 380-810). Call in beforeAll. */
+export function fakeValhalla() {
+  const realFetch = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    if (!new URL(String(input)).host.startsWith('valhalla.test')) return realFetch(input, init);
+    return new Response(JSON.stringify({ trip: { summary: { length: 8, time: 900 }, legs: [{ shape: 'x', maneuvers: [] }] } }));
+  });
+}

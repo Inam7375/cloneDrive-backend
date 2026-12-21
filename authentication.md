@@ -188,6 +188,36 @@ The user is reloaded on every request, so a role change or deletion applies at o
 
 **Not in the app yet:** a "Signed-in devices" screen. `GET /auth/sessions` and `DELETE /auth/sessions/:id` are ready for it.
 
+### 1.5 Phone + password (owner decision, 22 Dec 2026)
+
+The app signs in with **phone + password**. A code (our SMS, or Firebase) is needed only to **set** the password: at sign-up ("Create account") and on "Forgot password". Code: `src/auth/password-auth.service.ts`. Tests: `test/password-auth.e2e-spec.ts`.
+
+```mermaid
+sequenceDiagram
+  participant App
+  participant API
+  Note over App,API: Sign-up or Forgot password
+  App->>API: POST /auth/otp/request {phone, deviceId}
+  API-->>App: 202 (SMS sent) + integrityNonce
+  App->>API: POST /auth/password/set {phone, code, password, deviceId, integrityToken?}
+  API-->>App: accessToken, refreshToken, deviceCheck (every other device signed out)
+  Note over App,API: Every later sign-in
+  App->>API: POST /auth/start {phone, deviceId}
+  API-->>App: integrityNonce
+  App->>API: POST /auth/password {phone, password, deviceId, integrityToken?}
+  API-->>App: accessToken, refreshToken, deviceCheck
+```
+
+| Endpoint | Body | Rules |
+|---|---|---|
+| `POST /auth/start` | `{ phone, deviceId }` | The Play Integrity nonce for this phone and device. Sends nothing. (Same as `/auth/firebase/start`.) |
+| `POST /auth/password/set` | `{ phone, code, password, deviceId, integrityToken? }` or, with Firebase, `{ idToken, password, deviceId, integrityToken? }` | The code works once, on the device that asked for it; a Firebase token once, within 5 minutes. Creates the account on first use. Signs every other device out. Clears a lock. |
+| `POST /auth/password` | `{ phone, password, deviceId, integrityToken? }` | 401 `Wrong phone number or password` for a wrong password **and** an unknown number (same answer, same time: a dummy hash is checked). **5 wrong tries lock that number for 15 minutes** (429), whether or not it has an account. A success clears the count. |
+
+- **Password:** 8–128 characters. Stored only as a scrypt hash (`PasswordHasher`), never logged.
+- **Device check:** the same as code sign-in: never blocks sign-in; riders are warned, drivers are checked again when going online.
+- The code-only sign-in (`/auth/otp/verify`, `/auth/firebase`) still works.
+
 ### 1.4 Integration in the dashboard
 
 None. Staff never use the app's tokens on the dashboard, and a bearer token on a staff route is refused (401). Staff sign in with section 2.
@@ -416,7 +446,7 @@ Response `200`:
     "submittedAt": null
   },
   "documents": [{ "type": "selfie", "contentType": "image/jpeg", "sizeBytes": 183402, "uploadedAt": "..." }],
-  "missingDocuments": ["cnic_front", "cnic_back", "driving_license", "vehicle_registration", "vehicle_photo", "police_certificate"]
+  "missingDocuments": ["cnic_front", "cnic_back", "driving_license", "vehicle_registration", "vehicle_photo"]
 }
 ```
 
@@ -442,7 +472,7 @@ Response `200`:
 
 | Field | Rules |
 |---|---|
-| `vehicleType` | `car` or `bike` |
+| `vehicleType` | `bike` (Motorbike), `rickshaw`, `car` (Simple Small Car) or `premium` (Premium AC Car) |
 | `fullName` | 3–100 characters |
 | `gender` | `male` or `female`. Must match the profile's gender if one is set; otherwise it sets it |
 | `cnic` | 13 digits, dashes optional. Stored encrypted; the same CNIC can't register twice |
@@ -463,7 +493,7 @@ Errors:
 
 **Request:**
 - Multipart, with a single field `file`.
-- `:type` is one of: `cnic_front`, `cnic_back`, `selfie`, `driving_license`, `vehicle_registration`, `vehicle_photo`, `police_certificate`.
+- `:type` is one of: `cnic_front`, `cnic_back`, `selfie`, `driving_license`, `vehicle_registration`, `vehicle_photo`, `police_certificate`. The police certificate is optional; it never appears in `missingDocuments`.
 - Uploading the same type again replaces the earlier file.
 
 **Response `200`:** `{ "type": "selfie", "contentType": "image/jpeg", "sizeBytes": 183402, "uploadedAt": "..." }`
@@ -488,7 +518,7 @@ Errors: `400 Missing documents: ...`, or `409 No draft application to submit`.
 | GET | `/admin/driver-applications?status=submitted&page=1` | Status: `draft`, `submitted` (default), `approved` or `rejected`. 50 a page | `[{ userId, fullName, vehicleType, gender, status, submittedAt }]`, oldest first |
 | GET | `/admin/driver-applications/:userId` | | Full application with **CNIC in clear**, suspension, `fakeGpsLast30Days { count, lastAt }`, `documents [{ type, contentType, sizeBytes, uploadedAt, url }]`. The `url`s are signed and work for **60 seconds**. **Audit-logged** |
 | POST | `/admin/driver-applications/:userId/approve` | | The application (`approved`). The driver gets a push. Audit-logged |
-| POST | `/admin/driver-applications/:userId/reject` | `{ "reason": "Licence photo is blurry" }` (5–500 characters, shown to the driver) | The application (`rejected`). The driver gets a push. Audit-logged |
+| POST | `/admin/driver-applications/:userId/reject` | `{ "reason": "Licence photo is blurry", "documents": ["driving_license"] }`: reason 5–500 characters, shown to the driver; `documents` optional, each type once. The application shows them as `rejectedDocuments` until resubmitted | The application (`rejected`). The driver gets a push. Audit-logged |
 
 **Errors:** `403` (staff reviewing their own application), `409` (only a `submitted` application can be decided).
 
@@ -524,6 +554,9 @@ Errors: `400 Missing documents: ...`, or `409 No draft application to submit`.
 | 2 | POST | `/auth/otp/verify` | public | App: sign-in screen |
 | 2a | POST | `/auth/firebase/start` | public | App: sign-in screen (Firebase) |
 | 2b | POST | `/auth/firebase` | public | App: sign-in screen (Firebase) |
+| 2c | POST | `/auth/start` | public | App: sign-in screen (integrity nonce) |
+| 2d | POST | `/auth/password` | public | App: sign-in screen (phone + password) |
+| 2e | POST | `/auth/password/set` | public | App: Set password (sign-up) and New password (forgot) |
 | 3 | POST | `/auth/token/refresh` | public | App: API client (automatic on 401) |
 | 4 | POST | `/auth/logout` | public | App: sign out |
 | 5 | GET | `/auth/sessions` | app user | Not used yet (planned "Signed-in devices" screen) |

@@ -1,0 +1,558 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "74216cd3-61b6-41f6-bf4f-89e2afa6866c",
+  "prevIds": [
+    "4cb932a3-2496-44c3-a836-888d4ae26986"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "cancel_reason"
+      ],
+      "writes": [
+        "s|enum|public.cancel_reason",
+        "n|enum|public.cancel_reason",
+        "e|enum|public.cancel_reason",
+        "n|type|public.cancel_reason"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "report_category"
+      ],
+      "writes": [
+        "s|enum|public.report_category"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "rider_ratings"
+      ],
+      "writes": [
+        "s|tbl|public.rider_ratings",
+        "n|tbl|public.rider_ratings",
+        "e|tbl|public.rider_ratings",
+        "n|rel|public.rider_ratings",
+        "n|type|public.rider_ratings",
+        "n|rel|public.rider_ratings_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "ride_requests",
+        "cancel_reason"
+      ],
+      "writes": [
+        "s|col|public.ride_requests.cancel_reason",
+        "n|col|public.ride_requests.cancel_reason",
+        "e|col|public.ride_requests.cancel_reason"
+      ],
+      "reads": [
+        "n|tbl|public.ride_requests",
+        "n|sch|public",
+        "n|enum|public.cancel_reason"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "ride_requests",
+        "cancel_note"
+      ],
+      "writes": [
+        "s|col|public.ride_requests.cancel_note",
+        "n|col|public.ride_requests.cancel_note",
+        "e|col|public.ride_requests.cancel_note"
+      ],
+      "reads": [
+        "n|tbl|public.ride_requests",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "sos_incidents",
+        "safe_at"
+      ],
+      "writes": [
+        "s|col|public.sos_incidents.safe_at",
+        "n|col|public.sos_incidents.safe_at",
+        "e|col|public.sos_incidents.safe_at"
+      ],
+      "reads": [
+        "n|tbl|public.sos_incidents",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "trips",
+        "cancel_reason"
+      ],
+      "writes": [
+        "s|col|public.trips.cancel_reason",
+        "n|col|public.trips.cancel_reason",
+        "e|col|public.trips.cancel_reason"
+      ],
+      "reads": [
+        "n|tbl|public.trips",
+        "n|sch|public",
+        "n|enum|public.cancel_reason"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "trips",
+        "cancel_note"
+      ],
+      "writes": [
+        "s|col|public.trips.cancel_note",
+        "n|col|public.trips.cancel_note",
+        "e|col|public.trips.cancel_note"
+      ],
+      "reads": [
+        "n|tbl|public.trips",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "rider_ratings",
+        "rider_ratings_rider_idx"
+      ],
+      "writes": [
+        "s|idx|public.rider_ratings_rider_idx",
+        "n|idx|public.rider_ratings_rider_idx",
+        "e|idx|public.rider_ratings_rider_idx",
+        "n|rel|public.rider_ratings_rider_idx"
+      ],
+      "reads": [
+        "n|tbl|public.rider_ratings",
+        "n|sch|public",
+        "n|col|public.rider_ratings.rider_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "rider_ratings"
+      ],
+      "writes": [
+        "s|fk|public.rider_ratings.rider_ratings_trip_id_trips_id_fkey",
+        "n|fk|public.rider_ratings.rider_ratings_trip_id_trips_id_fkey",
+        "e|fk|public.rider_ratings.rider_ratings_trip_id_trips_id_fkey",
+        "n|con|public.rider_ratings.rider_ratings_trip_id_trips_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.rider_ratings",
+        "n|sch|public",
+        "n|tbl|public.trips",
+        "n|sch|public",
+        "n|col|public.rider_ratings.trip_id",
+        "n|col|public.trips.id",
+        "e|uniqueness|public.trips.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "rider_ratings"
+      ],
+      "writes": [
+        "s|fk|public.rider_ratings.rider_ratings_rider_id_users_id_fkey",
+        "n|fk|public.rider_ratings.rider_ratings_rider_id_users_id_fkey",
+        "e|fk|public.rider_ratings.rider_ratings_rider_id_users_id_fkey",
+        "n|con|public.rider_ratings.rider_ratings_rider_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.rider_ratings",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.rider_ratings.rider_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "rider_ratings"
+      ],
+      "writes": [
+        "s|fk|public.rider_ratings.rider_ratings_driver_id_users_id_fkey",
+        "n|fk|public.rider_ratings.rider_ratings_driver_id_users_id_fkey",
+        "e|fk|public.rider_ratings.rider_ratings_driver_id_users_id_fkey",
+        "n|con|public.rider_ratings.rider_ratings_driver_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.rider_ratings",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.rider_ratings.driver_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "rider_ratings",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "cancel_reason",
+        "values": [
+          "plans_changed",
+          "fare_wrong",
+          "wrong_pickup",
+          "long_wait",
+          "vehicle_problem",
+          "cant_do_ride",
+          "no_show",
+          "other"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ride_requests",
+        "name": "cancel_reason",
+        "type": "cancel_reason",
+        "typeSchema": "public",
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ride_requests",
+        "name": "cancel_note",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rider_ratings",
+        "name": "trip_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rider_ratings",
+        "name": "rider_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rider_ratings",
+        "name": "driver_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rider_ratings",
+        "name": "stars",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rider_ratings",
+        "name": "comment",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rider_ratings",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sos_incidents",
+        "name": "safe_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trips",
+        "name": "cancel_reason",
+        "type": "cancel_reason",
+        "typeSchema": "public",
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trips",
+        "name": "cancel_note",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rider_ratings",
+        "name": "rider_ratings_rider_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "rider_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rider_ratings",
+        "name": "rider_ratings_trip_id_trips_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "trip_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "trips",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rider_ratings",
+        "name": "rider_ratings_rider_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "rider_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rider_ratings",
+        "name": "rider_ratings_driver_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "driver_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rider_ratings",
+        "name": "rider_ratings_pkey",
+        "columns": [
+          "trip_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "enums\u0000[\"public\",\"report_category\"]",
+      "set": {
+        "values": [
+          "unsafe_driving",
+          "harassment",
+          "rude_behaviour",
+          "asked_more_money",
+          "wrong_vehicle_or_driver",
+          "pressured_to_cancel",
+          "other"
+        ]
+      }
+    }
+  ]
+}

@@ -80,7 +80,15 @@ describe('Navigation (e2e)', () => {
   it('suggests a fare from distance and time', async () => {
     const res = await as(http().post('/fares/estimate').send({ pickup: F7, dropoff: SADDAR, vehicleType: 'car' })).expect(200);
     // car seed: 100 + 45 x 14.2 + 5 x 25.0 = 864 -> 860
-    expect(res.body).toEqual({ distanceKm: 14.2, durationMin: 25, suggestedFare: 860, shape: 'abc_polyline6' });
+    expect(res.body).toEqual({
+      distanceKm: 14.2,
+      durationMin: 25,
+      suggestedFare: 860,
+      minFare: 610, // 70%, up to the next 10
+      maxFare: 1290, // 150%
+      fareOptions: [790, 860, 930, 1000],
+      shape: 'abc_polyline6',
+    });
     const bike = await as(http().post('/fares/estimate').send({ pickup: F7, dropoff: SADDAR, vehicleType: 'bike' })).expect(200);
     expect(bike.body.suggestedFare).toBe(400); // 40 + 22 x 14.2 + 2 x 25.0 = 402.4 -> 400
   });

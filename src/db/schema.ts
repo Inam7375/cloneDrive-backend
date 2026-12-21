@@ -35,10 +35,26 @@ export const users = pgTable('users', {
   name: text(),
   gender: gender(),
   photoAt: timestamp('photo_at', { withTimezone: true }), // set = a profile photo is stored at users/<id>/photo
+  email: text(), // optional, not verified, never used to sign in
+  passwordHash: text('password_hash'), // scrypt (PasswordHasher); null until set at sign-up or reset
+  termsVersion: text('terms_version'), // the Terms and Conditions version last accepted
+  termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }),
+  // "Show your location to drivers": off = drivers browsing requests see the pickup only to ~500 m until matched.
+  showLocationToDrivers: boolean('show_location_to_drivers').notNull().default(true),
   createdAt: createdAt(),
 });
 
-export const VEHICLE_TYPES = ['car', 'bike'] as const;
+// Wrong passwords per phone number, for accounts that exist or not (so a lock doesn't reveal which numbers have one).
+export const signInFailures = pgTable('sign_in_failures', {
+  phone: text().primaryKey(),
+  fails: integer().notNull().default(0),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// car = "Simple Small Car", premium = "Premium AC Car", bike = "Motorbike".
+export const VEHICLE_TYPES = ['bike', 'rickshaw', 'car', 'premium'] as const;
+export type VehicleType = (typeof VEHICLE_TYPES)[number];
 export const APPLICATION_STATUSES = ['draft', 'submitted', 'approved', 'rejected'] as const;
 export const DOCUMENT_TYPES = [
   'cnic_front',
@@ -75,6 +91,7 @@ export const driverApplications = pgTable(
     suspendedAt: timestamp('suspended_at', { withTimezone: true }),
     suspendedReason: text('suspended_reason'),
     rejectionReason: text('rejection_reason'),
+    rejectedDocuments: documentType('rejected_documents').array(), // which documents to re-upload; cleared on resubmit
     reviewedBy: uuid('reviewed_by').references(() => users.id),
     reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
     submittedAt: timestamp('submitted_at', { withTimezone: true }),
@@ -222,6 +239,18 @@ export const fakeGpsFlags = pgTable(
 );
 
 export const RIDE_REQUEST_STATUSES = ['open', 'accepted', 'cancelled', 'expired'] as const;
+// Why a request or trip was cancelled. no_show: the driver waited at pickup; it counts as the rider's cancellation.
+export const CANCEL_REASONS = [
+  'plans_changed',
+  'fare_wrong',
+  'wrong_pickup',
+  'long_wait',
+  'vehicle_problem',
+  'cant_do_ride',
+  'no_show',
+  'other',
+] as const;
+export const cancelReason = pgEnum('cancel_reason', CANCEL_REASONS);
 export const rideRequestStatus = pgEnum('ride_request_status', RIDE_REQUEST_STATUSES);
 
 export const rideRequests = pgTable(
@@ -231,6 +260,8 @@ export const rideRequests = pgTable(
     riderId: uuid('rider_id').notNull().references(() => users.id),
     vehicleType: vehicleType('vehicle_type').notNull(),
     womenOnly: boolean('women_only').notNull().default(false),
+    autoMatch: boolean('auto_match').notNull().default(false), // the first driver to accept the rider's fare gets the ride
+    exactPickup: boolean('exact_pickup').notNull().default(true), // the rider's location setting when they asked
     pickupLat: doublePrecision('pickup_lat').notNull(),
     pickupLng: doublePrecision('pickup_lng').notNull(),
     pickupAddress: text('pickup_address').notNull(),
@@ -238,7 +269,10 @@ export const rideRequests = pgTable(
     dropoffLng: doublePrecision('dropoff_lng').notNull(),
     dropoffAddress: text('dropoff_address').notNull(),
     offeredFare: integer('offered_fare').notNull(), // whole PKR
+    suggestedFare: integer('suggested_fare'), // ours for this route when requested; every fare must stay 70%-150% of it
     status: rideRequestStatus().notNull().default('open'),
+    cancelReason: cancelReason('cancel_reason'),
+    cancelNote: text('cancel_note'),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: createdAt(),
   },
@@ -258,6 +292,9 @@ export const rideOffers = pgTable(
     driverId: uuid('driver_id').notNull().references(() => users.id),
     amount: integer().notNull(), // whole PKR
     status: offerStatus().notNull().default('pending'),
+    // The rider's one counter to this driver's ask, between the rider's fare and the ask.
+    counterAmount: integer('counter_amount'),
+    counterStatus: text('counter_status'), // pending | declined
     createdAt: createdAt(),
   },
   (t) => [unique('ride_offers_one_per_driver').on(t.rideRequestId, t.driverId)],
@@ -277,6 +314,8 @@ export const trips = pgTable(
     agreedFare: integer('agreed_fare').notNull(), // whole PKR, paid in cash
     status: tripStatus().notNull().default('driver_assigned'),
     cancelledBy: uuid('cancelled_by').references(() => users.id),
+    cancelReason: cancelReason('cancel_reason'),
+    cancelNote: text('cancel_note'),
     riderConfirmedEnd: boolean('rider_confirmed_end').notNull().default(false),
     arrivedAt: timestamp('arrived_at', { withTimezone: true }),
     startedAt: timestamp('started_at', { withTimezone: true }),
@@ -295,16 +334,15 @@ export const trips = pgTable(
 
 // ---- Daily driver fee ----
 
-// Tiers change here, not in code. The row with the latest effective_from on or before the shift date applies.
+// Rates change here, not in code. The row with the latest effective_from on or before the shift date applies.
+// Owner rule (22 Dec 2026): 8% of each completed ride until the daily cap.
 export const feeConfig = pgTable(
   'fee_config',
   {
     id: bigserial({ mode: 'number' }).primaryKey(),
     vehicleType: vehicleType('vehicle_type').notNull(),
-    halfThreshold: integer('half_threshold').notNull(),
-    halfFee: integer('half_fee').notNull(),
-    fullThreshold: integer('full_threshold').notNull(),
-    fullFee: integer('full_fee').notNull(),
+    percent: integer().notNull(),
+    dailyCap: integer('daily_cap').notNull(), // whole PKR
     effectiveFrom: date('effective_from', { mode: 'string' }).notNull(),
   },
   (t) => [unique('fee_config_vehicle_date').on(t.vehicleType, t.effectiveFrom)],
@@ -321,16 +359,34 @@ export const feeBills = pgTable(
     vehicleType: vehicleType('vehicle_type').notNull(),
     earnings: integer().notNull(),
     fee: integer().notNull(),
-    billRef: text('bill_ref').notNull().unique(), // the number the driver pays in JazzCash/Easypaisa
+    capped: boolean().notNull().default(false), // the day's fee reached the cap (counts toward the cap streak)
+    billRef: text('bill_ref').notNull().unique(), // our payment reference for this day (FEE...)
     status: feeBillStatus().notNull().default('unpaid'),
     paidAt: timestamp('paid_at', { withTimezone: true }),
     waivedBy: uuid('waived_by').references(() => users.id),
     waivedReason: text('waived_reason'),
-    // Finance can push the block date out (spec 2.3); unset = created + 7 days.
+    // Finance can push the block date out (spec 2.3); unset = the start of the 5th day.
     dueExtendedTo: timestamp('due_extended_to', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [unique('fee_bills_one_per_shift').on(t.driverId, t.shiftDate), index('fee_bills_status_idx').on(t.status, t.driverId)],
+);
+
+// An in-app top-up: one checkout that pays every day unpaid when it was started. A newer top-up cancels older pending ones,
+// so the same days can't be paid twice.
+export const feeTopups = pgTable(
+  'fee_topups',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    driverId: uuid('driver_id').notNull().references(() => users.id),
+    ref: text().notNull().unique(), // TOP...
+    amount: integer().notNull(),
+    billIds: uuid('bill_ids').array().notNull(),
+    status: text().notNull().default('pending'), // pending | paid | cancelled
+    createdAt: createdAt(),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+  },
+  (t) => [index('fee_topups_driver_idx').on(t.driverId, t.status)],
 );
 
 // Every signed payment notification, kept as received. Unsigned ones are refused and not stored.
@@ -338,7 +394,7 @@ export const paymentEvents = pgTable('payment_events', {
   id: bigserial({ mode: 'number' }).primaryKey(),
   provider: text().notNull(),
   providerTxnId: text('provider_txn_id').notNull().unique(), // a repeated notification is recognised, not re-applied
-  billRef: text('bill_ref').notNull(),
+  billRef: text('bill_ref').notNull(), // a top-up's ref (TOP...) or a day's (FEE...)
   amount: integer().notNull(),
   outcome: text().notNull(), // paid | unknown_bill | amount_mismatch | not_unpaid
   payload: jsonb().notNull(),
@@ -423,6 +479,7 @@ export const sosIncidents = pgTable(
     driverSuspendedAt: timestamp('driver_suspended_at', { withTimezone: true }), // auto-suspended because the stream stopped
     openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
     acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    safeAt: timestamp('safe_at', { withTimezone: true }), // the person who pressed SOS said "I'm safe"; staff still close it
     closedAt: timestamp('closed_at', { withTimezone: true }),
   },
   (t) => [
@@ -501,12 +558,27 @@ export const tripRatings = pgTable(
   (t) => [index('trip_ratings_driver_idx').on(t.driverId)],
 );
 
+// The driver rates the rider once per completed trip. Riders' averages show to drivers on requests and trips.
+export const riderRatings = pgTable(
+  'rider_ratings',
+  {
+    tripId: uuid('trip_id').primaryKey().references(() => trips.id), // one rating per trip
+    riderId: uuid('rider_id').notNull().references(() => users.id),
+    driverId: uuid('driver_id').notNull().references(() => users.id),
+    stars: integer().notNull(),
+    comment: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('rider_ratings_rider_idx').on(t.riderId)],
+);
+
 export const REPORT_CATEGORIES = [
   'unsafe_driving',
   'harassment',
   'rude_behaviour',
   'asked_more_money',
   'wrong_vehicle_or_driver',
+  'pressured_to_cancel', // the other side pushed this person to cancel (so the cancellation counts against them)
   'other',
 ] as const;
 export const reportCategory = pgEnum('report_category', REPORT_CATEGORIES);
@@ -565,6 +637,21 @@ export const tripMessages = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('trip_messages_trip_idx').on(t.tripId, t.id)],
+);
+
+// ---- Support chat ----
+
+// One thread per app user with the support team. Encrypted like trip chat (FieldCipher).
+export const supportMessages = pgTable(
+  'support_messages',
+  {
+    id: bigserial({ mode: 'number' }).primaryKey(),
+    userId: uuid('user_id').notNull().references(() => users.id), // whose thread
+    staffId: uuid('staff_id').references(() => users.id), // null = written by the user
+    sealed: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('support_messages_user_idx').on(t.userId, t.id)],
 );
 
 // ---- Share trip ----

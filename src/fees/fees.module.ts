@@ -1,7 +1,7 @@
 import { Injectable, Logger, Module } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { RealtimeModule } from '../realtime/realtime.gateway.js';
-import { billIssuerProvider } from './bill-issuer.js';
+import { paymentProvider } from './payment-provider.js';
 import { AdminFeesController, AdminFinanceController, DriverFeesController, PaymentWebhookController } from './fees.controllers.js';
 import { FeesService } from './fees.service.js';
 
@@ -21,7 +21,7 @@ class DailyFeesJob {
 @Module({
   imports: [RealtimeModule],
   controllers: [DriverFeesController, PaymentWebhookController, AdminFeesController, AdminFinanceController],
-  providers: [FeesService, DailyFeesJob, billIssuerProvider],
+  providers: [FeesService, DailyFeesJob, paymentProvider],
   exports: [FeesService],
 })
 export class FeesModule {}

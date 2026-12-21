@@ -63,7 +63,7 @@ Spec 2.1: rider and driver talk without ever seeing each other's number.
 
 ## Saved places (`src/users/places.ts`)
 
-- `GET /me/places`; `PUT /me/places {places: [{kind: home|work|other, name, address, lat, lng}]}` replaces the list (max 10, one home, one work; order kept).
+- `GET /me/places/recent`: last 5 different pickups/drop-offs from the user's own requests. `GET /me/places`; `PUT /me/places {places: [{kind: home|work|other, name, address, lat, lng}]}` replaces the list (max 10, one home, one work; order kept).
 - Name, address and coordinates are sealed with AES-256-GCM (`FieldCipher`): a home address in a database leak is a stalking risk. Only `kind` is in clear, so the database can enforce one home and one work.
 
 ## Ratings and reports (`src/rides/ratings.service.ts`)
@@ -93,7 +93,7 @@ Spec 2.1: rider and driver talk without ever seeing each other's number.
 | Ratings (rider rates driver) and trip problem reports (`src/rides`) | done (ops screens to handle reports: dashboard) |
 | Push notifications: FCM to the phone when the app is closed (`src/push`) | done (needs the Firebase project + service account) |
 | Rides: requests, fare offers, matching, trips, live updates (`src/rides`, `src/realtime`) | done |
-| Daily fee: bills, alerts, 7-day block, payment webhook (`src/fees`) | done (payment partner not wired yet) |
+| Daily fee: 8% to a cap, alerts, 5th-day block, in-app top-up, payment webhook (`src/fees`) | done (payment company not wired yet) |
 | Emergency SOS: incidents, live video, recordings, trusted contacts, safety desk (`src/sos`) | done (needs a LiveKit server) |
 | Navigation: routes, fare suggestion, address search, landmarks (`src/navigation`) | done (needs Valhalla + Photon servers) |
 
@@ -101,13 +101,13 @@ Spec 2.1: rider and driver talk without ever seeing each other's number.
 
 - The app draws the map itself (MapLibre + Protomaps PMTiles from R2/CDN, no backend). Snapping to the road, progress, spoken instructions and re-routing run in the app; to re-route it calls `POST /routes` again.
 - The backend proxies the private Valhalla and Photon servers: only signed-in users, only points in or near Islamabad/Rawalpindi (about 25 km of padding), 5 s timeout. Their errors become 422 (no route) or 503 (down), never raw.
-- Suggested fare = base + per km + per minute, rounded to 10 PKR, never below the minimum. Rates live in `fare_config` (seeded placeholders: car 100 + 45/km + 5/min, min 200; bike 40 + 22/km + 2/min, min 100). Only a suggestion: the rider still proposes the fare.
+- Suggested fare = base + per km + per minute, rounded to 10 PKR, never below the minimum. Rates live in `fare_config` (car 100 + 45/km + 5/min, min 200; bike 40 + 22/km + 2/min, min 100; rickshaw 70 + 32/km + 3/min, min 150; premium 150 + 60/km + 7/min, min 300). The rider proposes the fare, but it must be 70%–150% of the suggestion.
 - Search shows our own landmarks first (nearest first), then Photon results limited to the service area.
 
 | Method | Path | Who | What |
 |---|---|---|---|
 | POST | `/routes` | any user | `{ from, to, vehicleType }`: `distanceKm`, `durationSec`, `shape` (polyline6), `maneuvers` (Valhalla `type` for the app's Urdu phrases, English `instruction`) |
-| POST | `/fares/estimate` | any user | `{ pickup, dropoff, vehicleType }`: `distanceKm`, `durationMin`, `suggestedFare`, `shape` |
+| POST | `/fares/estimate` | any user | `{ pickup, dropoff, vehicleType }`: `distanceKm`, `durationMin`, `suggestedFare`, `minFare`, `maxFare`, `fareOptions` (4 picks), `shape` |
 | GET | `/places/search?q=&lat=&lng=` | any user | Up to 10 places |
 | GET | `/places/reverse?lat=&lng=` | any user | The address under a pin |
 | GET / POST | `/admin/landmarks` | ops/admin | List / add `{ name, lat, lng }` (audit-logged) |
@@ -117,7 +117,7 @@ Spec 2.1: rider and driver talk without ever seeing each other's number.
 
 - Rider or driver presses SOS on an active trip. One live incident per trip; pressing again returns it.
 - On trigger: `sos.opened` to every connected staff socket (the dashboard alert list), `sos.started` to both phones. The driver app starts camera + mic and streams to LiveKit room `sos-<id>`; the rider app records audio.
-- The rider's trusted contacts (max 3) get an SMS with `<TRACKING_BASE_URL>/t/<token>`. The page calls `GET /track/:token`: latest rider and driver positions only, no names or phones. The link stops working (410) once the incident closes.
+- The rider's trusted contacts (max 5), and the driver's own when the driver pressed SOS, get an SMS with `<TRACKING_BASE_URL>/t/<token>`. The page calls `GET /track/:token`: latest rider and driver positions only, no names or phones. The link stops working (410) once the incident closes.
 - Every 15 s the server asks LiveKit if the driver's video is live. Missing for more than 60 s: the driver is suspended pending review and taken offline. If LiveKit is unreachable, nobody is suspended.
 - Closing needs an outcome. `false_alarm` / `warning`: a suspension caused by this incident is lifted. `ban` / `police_case`: the driver stays suspended; `police_case` also puts the recordings on legal hold.
 - Driver video is recorded on the server: whenever the 15 s check sees the driver's video live and no recording running, it starts a LiveKit Egress recording (`StartEgress`, participant video + audio) to `sos/<incident>/<driver>/server-<ms>.mp4` and registers it (`size_bytes` 0 = server recording). LiveKit Egress must be configured with our R2 bucket as its storage; no storage secret goes in the request.
@@ -126,7 +126,7 @@ Spec 2.1: rider and driver talk without ever seeing each other's number.
 
 | Method | Path | Who | What |
 |---|---|---|---|
-| GET / PUT | `/me/trusted-contacts` | any user | `{ contacts: [{ name, phone }] }`, max 3, replaces the list |
+| GET / PUT | `/me/trusted-contacts` | any user | `{ contacts: [{ name, phone }] }`, max 5, replaces the list |
 | POST | `/sos` | rider/driver of the trip | `{ tripId, lat, lng }` |
 | POST | `/sos/:id/location` | rider/driver | `{ lat, lng }`; pushed to staff as `sos.location` |
 | POST | `/sos/:id/stream-token` | driver | LiveKit publish-only token, 10 min |
@@ -142,18 +142,19 @@ Spec 2.1: rider and driver talk without ever seeing each other's number.
 ### Daily fee (`src/fees`)
 
 - Job at 04:05 PKT bills the shift that just ended (04:00 to 04:00), plus the 2 before it if missed. Re-running changes nothing.
-- Earnings = completed trips' agreed fares. Tiers come from the `fee_config` table (car 180 at 1,300 / 370 at 2,500; bike 90 at 550 / 160 at 1,200). No fee, no bill.
-- Each day a bill is unpaid: one SMS + `fees.unpaid` push per driver, with total, bill numbers, days left.
-- A bill unpaid for 7 days blocks going online and taking offers; the job also takes the driver offline. Paying unblocks at once.
+- Fee = 8% of each completed ride (rounded per ride) until the day's cap: bike 200, rickshaw 300, car 400, premium 500 PKR. From the `fee_config` table. No fee, no bill.
+- Once a day's dues are 2 days old: one SMS + `fees.unpaid` push per driver per day, with total and days left.
+- A day unpaid when its 5th day starts blocks going online and taking offers; the job also takes the driver offline. Paying unblocks at once.
 
 | Method | Path | Who | What |
 |---|---|---|---|
-| GET | `/driver/fees` | driver | Today's earnings, fee so far, next tier, unpaid bills, `blocksInDays` |
+| GET | `/driver/fees` | driver | Today's rides, fee so far, cap, `capReached`, unpaid days, `blocksInDays` |
+| POST | `/driver/fees/top-up` | driver | One checkout for every unpaid day: `{ ref, amount, days, checkoutUrl }` |
 | POST | `/webhooks/payments` | payment partner | Signed: `X-Signature` = hex HMAC-SHA256 of raw body. `{ txnId, billRef, amount, paidAt }`. Exact amount only; repeats ignored |
 | GET | `/admin/fee-bills?status=&page=` | ops/admin | Bills by status |
 | POST | `/admin/fee-bills/:id/waive` | ops/admin | `{ reason }`. Audit-logged; never your own bill |
 
-Not wired yet: real bill numbers (dev generator, refused in production) and the partner's real webhook format.
+Not wired yet: the payment company's checkout (stand-in, refused in production) and its real webhook format.
 
 ### Rides API (`src/rides`)
 
@@ -233,7 +234,7 @@ All `@Staff(...)`: dashboard session with the authenticator step. Every action t
 | finance | GET | `/admin/payments?outcome&billRef&page` | Payment notices, newest first; raw payload left out |
 | finance | GET | `/admin/revenue?from&to` | Per shift day and vehicle: bills, billed, paid, waived, unpaid. At most 92 days |
 
-Staff can't suspend, unsuspend, waive or extend for their own driver account. A bill's block date is `created + 7 days`, or `due_extended_to` when finance set one (`isBlocked`, the daily job, alerts and the driver's fee screen all use it).
+Staff can't suspend, unsuspend, waive or extend for their own driver account. A bill's block date is the start of its 5th day, or `due_extended_to` when finance set one (`isBlocked`, the daily job, alerts and the driver's fee screen all use it).
 
 ### Admin API (`src/admin/settings.ts`, `staff.ts`, `audit.ts`)
 
@@ -242,7 +243,7 @@ All `@Staff()` with no role: admins only.
 | Method | Path | What |
 |---|---|---|
 | GET | `/admin/settings` | `{ today, fees, fares }`: every fee-tier and fare-rate row, past and upcoming |
-| PUT | `/admin/settings/fees` | `{ vehicleType, halfThreshold, halfFee, fullThreshold, fullFee, effectiveFrom }`. From a shift day after today (within a year); replaces an upcoming change for the same day. Steps and fees in order, fees below their earnings |
+| PUT | `/admin/settings/fees` | `{ vehicleType, percent, dailyCap, effectiveFrom }`. From a shift day after today (within a year); replaces an upcoming change for the same day |
 | PUT | `/admin/settings/fares` | `{ vehicleType, base, perKm, perMin, minimum, effectiveFrom }`. Same date rule |
 | DELETE | `/admin/settings/:fees\|fares/:id` | Withdraws a change that hasn't started (409 once in force) |
 | GET | `/admin/staff` | Staff: phone, name, role, authenticator set up, invite expiry, last sign-in |

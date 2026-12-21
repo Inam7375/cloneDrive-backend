@@ -1,15 +1,18 @@
-import { addDays, feeFor, shiftDateOf, shiftWindow } from './fee-rules.js';
+import { addDays, blocksAt, feeFor, shiftDateOf, shiftWindow } from './fee-rules.js';
 
-const car = { halfThreshold: 1300, halfFee: 180, fullThreshold: 2500, fullFee: 370 };
-const bike = { halfThreshold: 550, halfFee: 90, fullThreshold: 1200, fullFee: 160 };
+const car = { percent: 8, dailyCap: 400 };
 
 describe('fee rules', () => {
-  it('applies the car tiers at their exact edges', () => {
-    expect([0, 1299, 1300, 2499, 2500, 9000].map((e) => feeFor(e, car))).toEqual([0, 0, 180, 180, 370, 370]);
+  it('8% of each ride, rounded per ride, until the cap', () => {
+    expect(feeFor([], car)).toBe(0);
+    expect(feeFor([500], car)).toBe(40);
+    expect(feeFor([245, 245], car)).toBe(40); // 19.6 -> 20, twice
+    expect(feeFor([1000, 1000, 1000, 1000, 1000], car)).toBe(400); // exactly the cap
+    expect(feeFor([1000, 1000, 1000, 1000, 1000, 2000], car)).toBe(400); // rides after the cap are free
   });
 
-  it('applies the bike tiers at their exact edges', () => {
-    expect([549, 550, 1199, 1200, 5000].map((e) => feeFor(e, bike))).toEqual([0, 90, 90, 160, 160]);
+  it('blocks at 04:00 PKT on the 5th day (the shift day is day 1)', () => {
+    expect(blocksAt('2026-12-01').toISOString()).toBe(shiftWindow('2026-12-05').start.toISOString());
   });
 
   it('ends the shift at 04:00 PKT, not midnight', () => {

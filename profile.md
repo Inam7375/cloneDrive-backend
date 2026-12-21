@@ -10,7 +10,7 @@ How people sign in, and the full driver registration flow, are in [`authenticati
 2. [Rider and driver: basic profile](#2-rider-and-driver-basic-profile)
 3. [Profile photo](#3-profile-photo)
 4. [Driver: vehicle and identity profile](#4-driver-vehicle-and-identity-profile)
-5. [Driver ratings](#5-driver-ratings)
+5. [Ratings](#5-ratings)
 6. [Staff profiles](#6-staff-profiles)
 7. [Who can see what](#7-who-can-see-what)
 8. [Endpoint summary](#8-endpoint-summary)
@@ -27,6 +27,7 @@ flowchart LR
   D --> A[driver_applications<br/>CNIC, licence, vehicle]
   D --> DOC[driver_documents<br/>selfie, CNIC, vehicle photos...]
   D --> RT[trip_ratings<br/>stars from riders]
+  U --> RR[rider_ratings<br/>stars from drivers]
 ```
 
 - **One account per phone number.** A rider becomes a driver by getting a driver application approved. The app has one account with two modes.
@@ -44,7 +45,11 @@ Code: `src/users/profile.ts`. Tests: `test/profile.e2e-spec.ts`.
 Returns the signed-in user's own profile.
 
 ```json
-{ "phone": "+923001234567", "name": "Ayesha Khan", "gender": "female", "photoAt": "2026-12-01T10:00:00.000Z" }
+{
+  "phone": "+923001234567", "name": "Ayesha Khan", "gender": "female", "email": null,
+  "photoAt": "2026-12-01T10:00:00.000Z", "hasPassword": true,
+  "termsVersion": "2026-12", "termsAcceptedAt": "2026-12-22T10:00:00.000Z", "termsAccepted": true, "currentTerms": "2026-12"
+}
 ```
 
 | Field | Meaning |
@@ -53,6 +58,9 @@ Returns the signed-in user's own profile.
 | `name` | `null` until they set it. |
 | `gender` | `male`, `female`, or `null` until set. |
 | `photoAt` | When the profile photo was last set, or `null` if there is none. The app uses it to know whether to load the photo, and to refresh its cache. |
+| `email` | Optional, not verified, never used to sign in. |
+| `hasPassword` | `false` until a password is set (`POST /auth/password/set`). |
+| `termsAccepted` | `true` when the accepted version is the current one (`currentTerms`). If `false`, the app shows the Terms step. |
 
 ### `PUT /me/profile`
 
@@ -64,6 +72,15 @@ Returns the signed-in user's own profile.
 |---|---|
 | `name` | Required. 2–60 characters: letters in any script (Urdu names too), spaces, `.`, `'`, `-`. No digits or symbols. Can change any time. |
 | `gender` | Optional. `male` or `female`. **Can be set only once.** It is needed for women-drivers-only rides, so a user cannot flip it later. |
+| `email` | Optional. A valid address up to 254 characters, saved in lower case. `null` removes it; leaving it out keeps it. |
+
+### `PUT /me/profile/location-sharing`
+
+`{ "showToDrivers": false }`: the "Show your location to drivers" setting (`showLocationToDrivers` on the profile, default `true`). Off: on requests made after the change, drivers browsing see the pickup only to ~500 m and no address until the rider accepts one of them.
+
+### `PUT /me/profile/terms`
+
+`{ "version": "2026-12" }`: the sign-up Terms step. Only the current version is accepted (400 otherwise). Saves the version and time; returns the profile.
 
 Any other field gives a 400, because the body is strict.
 
@@ -165,7 +182,7 @@ Code: `src/drivers/`. Tests: `test/driver-registration.e2e-spec.ts`.
 | Part | Fields |
 |---|---|
 | Identity | `fullName`, `gender` (must match `/me/profile` gender), `cnic` (encrypted at rest, unique), `licenseNumber` |
-| Vehicle | `vehicleType` (`car` / `bike`), `vehiclePlate`, `vehicleMake`, `vehicleModel`, `vehicleColor`, `vehicleYear` |
+| Vehicle | `vehicleType` (`bike` / `rickshaw` / `car` / `premium`), `vehiclePlate`, `vehicleMake`, `vehicleModel`, `vehicleColor`, `vehicleYear` |
 | Consent | `recordingConsent: true` (emergency recording) |
 | Documents | `cnic_front`, `cnic_back`, `selfie`, `driving_license`, `vehicle_registration`, `vehicle_photo`, `police_certificate` (JPEG, PNG or PDF, at most 5 MB each) |
 | Status | `draft` → `submitted` → `approved` / `rejected` |
@@ -200,7 +217,7 @@ During an offer or a trip, and in the rider's trip history, a rider sees only th
 
 ```json
 {
-  "rating": { "average": 4.7, "count": 23 },
+  "rating": { "average": 4.7, "count": 23, "cancelRate": 4 },
   "firstName": "Imran",
   "gender": "male",
   "vehicleType": "car",
@@ -218,11 +235,11 @@ Riders never see the driver's phone, CNIC, licence or surname. The card is built
 
 ---
 
-## 5. Driver ratings
+## 5. Ratings
 
 Code: `src/rides/ratings.service.ts`. Tests: `test/ratings.e2e-spec.ts`, `test/history.e2e-spec.ts`.
 
-Riders rate drivers from 1 to 5 stars. Drivers do not rate riders in v1.
+Riders rate drivers, and drivers rate riders, from 1 to 5 stars. The two are stored apart (`trip_ratings` and `rider_ratings`).
 
 ### `POST /trips/:id/rating`
 
@@ -232,9 +249,9 @@ Riders rate drivers from 1 to 5 stars. Drivers do not rate riders in v1.
 
 | Rule | Value |
 |---|---|
-| Who | Only that trip's rider. |
+| Who | That trip's rider (rates the driver) or driver (rates the rider). |
 | When | Only once the trip is `completed`, and within **7 days** of it ending. |
-| How often | Once per trip. A second try gets 409 `You already rated this trip`. |
+| How often | Once per trip each. A second try gets 409 `You already rated this trip`. |
 | `stars` | Required. A whole number from 1 to 5. |
 | `comment` | Optional, up to 300 characters, trimmed. |
 
@@ -244,9 +261,10 @@ Riders rate drivers from 1 to 5 stars. Drivers do not rate riders in v1.
 
 ### How the rating is shown
 
-- **The average** is shown wherever a driver card appears (offers, the current trip, history) as `rating: { average, count }`. It is rounded to 1 decimal. A driver with no ratings gets `{ average: null, count: 0 }`, and the app shows them as "New".
-- **The rider's history** (`GET /trips/history?as=rider`) shows `myRating` (their stars, or `null`) and `canRate` (true if they can still rate that trip).
-- **The driver's history** (`as=driver`) shows **no per-trip stars**, so a driver cannot work out which rider gave a low rating. That protects riders.
+- **The driver's average** is shown wherever a driver card appears (offers, the current trip, history) as `rating: { average, count, cancelRate }`. It is rounded to 1 decimal. A driver with no ratings gets `{ average: null, count: 0, cancelRate: null }`, and the app shows them as "New".
+- **The rider's average** reaches drivers only: on each ride request (`GET /driver/ride-requests` and the `ride.requested` / `ride.updated` events) and on the current trip, as `rider: { rating: {...} }`. No rider name or id comes with it.
+- **`cancelRate`** is the % of their completed or cancelled trips in the last 90 days that they cancelled. A no-show counts against the rider, not the driver. `null` when they have no trips.
+- **History** (`GET /trips/history`) shows `myRating` (the stars **this user gave** on that trip, or `null`) and `canRate`. Nobody ever sees the stars they got on a single trip, so neither side can work out who gave a low rating.
 - **Staff** see each trip's stars and comment in `GET /admin/trips/:id` (role `ops` or `admin`). The dashboard page is `src/app/(staff)/trips/[id]/page.tsx`.
 
 ```mermaid
@@ -260,8 +278,10 @@ sequenceDiagram
   Note over API: Saved to trip_ratings (one per trip)
   Rider->>API: Next ride: GET offers
   API-->>Rider: driver.rating {average, count}
+  Driver->>API: POST /trips/:id/rating {stars, comment?}
+  Note over API: Saved to rider_ratings (one per trip)
   Driver->>API: GET /trips/history?as=driver
-  API-->>Driver: trips without stars
+  API-->>Driver: only the stars they gave
 ```
 
 ### Integration
@@ -319,8 +339,8 @@ The dashboard calls this on every page load (`src/components/staff.tsx`) to show
 | Driver selfie | yes | the rider, during an active trip only | `ops`/`admin` (audited) |
 | CNIC / licence | via the application | **never** | `ops`/`admin` (decrypted, audited) |
 | Vehicle | yes | the rider sees make, model, colour, year, plate | yes |
-| Rating average | not yet (see §5) | riders see it on the driver card | on trip detail |
-| A single rating | the rider who gave it | **never** (not even the driver) | `ops`/`admin` |
+| Rating average + cancel rate | not yet (see §5) | riders see the driver's; drivers see the rider's | on trip detail |
+| A single rating | only who gave it | **never** (not even who got it) | `ops`/`admin` |
 
 ---
 
@@ -344,7 +364,7 @@ The dashboard calls this on every page load (`src/components/staff.tsx`) to show
 | POST | `/admin/driver-applications/:userId/reject` | ops / admin | §4 |
 | POST | `/admin/drivers/:id/suspend` | ops / admin | §4 |
 | POST | `/admin/drivers/:id/unsuspend` | ops / admin | §4 |
-| POST | `/trips/:id/rating` | the trip's rider | §5 |
+| POST | `/trips/:id/rating` | the trip's rider or driver | §5 |
 | GET | `/trips/history?as=rider\|driver` | app user | §5 |
 | GET | `/admin/trips/:id` | ops / admin | §5 |
 | GET | `/staff/auth/me` | any staff | §6 |

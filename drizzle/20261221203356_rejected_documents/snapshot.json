@@ -1,0 +1,48 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "c308dd58-6a65-4f40-9fed-39a96a4e8bf5",
+  "prevIds": [
+    "efbd0737-42b3-4c95-954c-be1fb3f283d2"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "driver_applications",
+        "rejected_documents"
+      ],
+      "writes": [
+        "s|col|public.driver_applications.rejected_documents",
+        "n|col|public.driver_applications.rejected_documents",
+        "e|col|public.driver_applications.rejected_documents"
+      ],
+      "reads": [
+        "n|tbl|public.driver_applications",
+        "n|sch|public",
+        "n|enum|public.driver_document_type"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "driver_applications",
+        "name": "rejected_documents",
+        "type": "driver_document_type",
+        "typeSchema": "public",
+        "notNull": false,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

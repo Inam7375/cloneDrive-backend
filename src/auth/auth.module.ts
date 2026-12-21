@@ -4,6 +4,7 @@ import { JwtAuth, StaffSessionAuth } from './auth.js';
 import { StaffAuthController } from './staff-auth.controller.js';
 import { StaffAuthDbStore } from './staff-auth.store.js';
 import { OtpService } from './otp.service.js';
+import { PasswordAuthService } from './password-auth.service.js';
 import { FirebaseAuthService, firebaseVerifierProvider } from './firebase-auth.service.js';
 import { RefreshTokenDbStore } from './refresh-token.store.js';
 
@@ -13,6 +14,7 @@ import { RefreshTokenDbStore } from './refresh-token.store.js';
     JwtAuth,
     StaffSessionAuth,
     OtpService,
+    PasswordAuthService,
     FirebaseAuthService,
     firebaseVerifierProvider,
     RefreshTokenDbStore,

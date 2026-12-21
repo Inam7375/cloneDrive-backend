@@ -4,7 +4,7 @@ This document goes through the backend one module at a time. For each module it 
 
 **Users of the system:**
 - **Rider:** the customer.
-- **Driver:** car or bike.
+- **Driver:** motorbike, rickshaw, small car or premium AC car.
 - **Staff:** use the web dashboard, in four roles:
   - `safety`: the SOS desk
   - `ops`: drivers, trips and reports
@@ -163,7 +163,7 @@ The server returns `accessToken` (15 minutes), `refreshToken` (rotating) and `de
 
 | Field | Rules |
 |---|---|
-| `vehicleType` | `car` or `bike` |
+| `vehicleType` | `bike` (Motorbike), `rickshaw`, `car` (Simple Small Car) or `premium` (Premium AC Car) |
 | `fullName` | 3–100 characters |
 | `gender` | `male` or `female` (must match the profile; it fills an unset profile gender) |
 | `cnic` | 13 digits, dashes allowed. Stored encrypted, plus a hash so one CNIC = one driver |
@@ -175,7 +175,7 @@ The server returns `accessToken` (15 minutes), `refreshToken` (rotating) and `de
 | `recordingConsent` | Must be `true` (camera recording during an SOS) |
 
 **Document upload form** (`PUT /driver/application/documents/:type`, multipart field `file`)
-- **Types:** `cnic_front`, `cnic_back`, `selfie`, `driving_license`, `vehicle_registration`, `vehicle_photo`, `police_certificate`.
+- **Types:** `cnic_front`, `cnic_back`, `selfie`, `driving_license`, `vehicle_registration`, `vehicle_photo`, `police_certificate`. The police certificate is **optional** (the Terms say it isn't needed); the other 6 are required to submit.
 - **Files accepted:** JPEG, PNG or PDF, as detected from the bytes (not the name), up to 5 MB.
 - **Hidden photo data:** location and device data are stripped from photos.
 
@@ -194,7 +194,7 @@ The server returns `accessToken` (15 minutes), `refreshToken` (rotating) and `de
 | GET | `/admin/driver-applications?status&page` | ops | Queue by status, oldest first |
 | GET | `/admin/driver-applications/:userId` | ops | Full application: CNIC in clear, 60-second document links, fake-GPS count. Audit-logged |
 | POST | `/admin/driver-applications/:userId/approve` | ops | Approve (push to the driver) |
-| POST | `/admin/driver-applications/:userId/reject` | ops | Reject with a reason |
+| POST | `/admin/driver-applications/:userId/reject` | ops | Reject with a reason and, optionally, `documents`: the types to upload again. The driver sees them as `rejectedDocuments` until they resubmit |
 
 ### Stored
 - `driver_applications`: details, status, suspension, reviewer.
@@ -236,6 +236,7 @@ The server returns `accessToken` (15 minutes), `refreshToken` (rotating) and `de
 | GET / PUT / DELETE | `/me/profile/photo` | user | Own photo |
 | GET | `/trips/:id/driver-photo` | rider of the trip | The driver's selfie, only while the trip is active |
 | GET / PUT | `/me/places` | user | Saved places |
+| GET | `/me/places/recent` | user | The last 5 different pickups and drop-offs from their own requests, newest first: `[{ address, lat, lng }]` |
 
 **Stored:** `users` (`name`, `gender`, `photo_at`) and `saved_places`.
 
@@ -251,10 +252,11 @@ The server returns `accessToken` (15 minutes), `refreshToken` (rotating) and `de
 
 | Field | Rules |
 |---|---|
-| `vehicleType` | `car` or `bike` |
+| `vehicleType` | `bike` (Motorbike), `rickshaw`, `car` (Simple Small Car) or `premium` (Premium AC Car) |
 | `pickup`, `dropoff` | `{ lat, lng, address }`, inside the service area (Islamabad and Rawalpindi) |
-| `offeredFare` | 50 to 50,000 PKR, whole rupees |
+| `offeredFare` | Whole PKR, **70%–150% of our suggested fare** for that route and type (the backend routes it itself; outside: 400 `The fare must be between Rs X and Rs Y for this trip`). Raises and drivers' asks are held to the same range |
 | `womenOnly` | Optional. Only riders whose profile gender is female |
+| `autoMatch` | Optional, default `false`. On: the first driver who accepts the rider's fare gets the ride, without the rider picking |
 
 The request stays open for 10 minutes. A rider can have only one open request.
 
@@ -278,13 +280,15 @@ The request stays open for 10 minutes. A rider can have only one open request.
 | POST | `/rides` | rider | Create a request |
 | GET | `/rides/:id` | the rider | Request and its offers, each with driver card, rating and arrival minutes |
 | POST | `/rides/:id/offers/:offerId/accept` | the rider | Pick a driver: creates the trip |
+| POST | `/rides/:id/offers/:offerId/counter` | the rider | `{ amount }`: **one counter per driver**, strictly between the rider's fare and that driver's ask (and in the 70–150% range). The driver gets `ride.counter`. A new ask from the driver clears it |
 | POST | `/rides/:id/offers/:offerId/decline` | the rider | Hide that driver's offer (they can't see the request again) |
 | PUT | `/rides/:id/fare` | the rider | `{ offeredFare }`: raise only; resets the 10 minutes; drivers are told |
-| POST | `/rides/:id/cancel` | the rider | Cancel the request |
+| POST | `/rides/:id/cancel` | the rider | Cancel the request. Optional `{ reason, note }`: `plans_changed`, `fare_wrong`, `other`; note up to 300 characters |
 | GET | `/driver/integrity-nonce` | driver | Nonce for the go-online device check |
 | PUT | `/driver/location` | driver | Heartbeat, online and offline |
-| GET | `/driver/ride-requests` | driver | Open requests within 5 km for this vehicle type |
-| POST | `/driver/ride-requests/:id/offers` | driver | Offer a price |
+| GET | `/driver/ride-requests` | driver | Open requests within 5 km for this vehicle type, each with `rider: { firstName, rating }` (first name only, stars, cancel rate). If the rider turned **"Show your location to drivers" off**, the pickup is rounded to ~500 m, `distanceKm` to 0.5 km and `pickupAddress` is `null` until they accept a driver; the trip has the exact point |
+| POST | `/driver/ride-requests/:id/offers` | driver | Offer a price. With **auto-match** on and the amount equal to the rider's fare, the trip starts at once: `{ status: 'accepted', tripId }`; both sides get `ride.accepted`; a later driver gets 404/409 |
+| POST | `/driver/ride-requests/:id/counter` | driver | `{ accept }` to the rider's counter. Accept starts the trip at the counter price (rider gets `ride.accepted`); decline keeps the ask (rider gets `ride.counter_declined`) |
 
 **Stored:** `ride_requests`, `ride_offers` and `driver_locations`.
 
@@ -308,18 +312,20 @@ The request stays open for 10 minutes. A rider can have only one open request.
 | `arrive` | driver | `driver_assigned` → `driver_arrived` |
 | `start` | driver | → `in_progress` |
 | `complete` | driver | → `completed` |
-| `cancel` | either | before `in_progress` |
+| `cancel` | either | before `in_progress`. Own route, see below |
+| `no_show` | driver | `driver_arrived`, **5 minutes** after arriving → `cancelled`. Counts as the **rider's** cancellation (`cancelledBy` = rider, `cancelReason` = `no_show`). Too early: 409 `Wait 5 minutes at pickup before reporting a no-show` |
 | `confirm` | rider | after `completed` (helps catch fake trips) |
 
 ### Endpoints
 
 | Method | Path | Who | What |
 |---|---|---|---|
-| GET | `/trips/current` | rider or driver | The active trip: pickup, drop-off, driver card, and the driver's live position (rider only) |
-| GET | `/trips/history?as=rider\|driver&page` | user | Past trips, 20 a page. A driver sees no rider identity and no per-trip stars |
+| GET | `/trips/current` | rider or driver | The active trip: pickup, drop-off, driver card, and the driver's live position (rider only). The driver also gets `rider.rating` |
+| GET | `/trips/history?as=rider\|driver&page` | user | Past trips, 20 a page, with `cancelReason`, `myRating` (the stars this user gave) and `canRate`. A driver sees no rider identity and never the rider's stars |
+| POST | `/trips/:id/cancel` | either | Cancel before the ride starts. Optional `{ reason, note }`. Rider reasons: `plans_changed`, `wrong_pickup`, `long_wait`, `other`. Driver reasons: `vehicle_problem`, `cant_do_ride`, `other`. Another side's reason gets 400. The `trip.updated` event carries `cancelledBy` (`rider`/`driver`) and `cancelReason`, so the other app can ask "Were you pressured to cancel?" |
 | POST | `/trips/:id/:action` | see above | Move the trip along |
 
-**Stored:** `trips` (fare, status, times, who cancelled).
+**Stored:** `trips` (fare, status, times, who cancelled, cancel reason and note) and the request's cancel reason in `ride_requests`.
 
 ---
 
@@ -329,20 +335,38 @@ The request stays open for 10 minutes. A rider can have only one open request.
 
 ### Rating form (`POST /trips/:id/rating`)
 - **Fields:** `stars` (1–5) and an optional `comment` (up to 300 characters).
-- **Rules:** only the rider, only on a completed trip, within 7 days, once.
-- **Display:** drivers show an average and a count.
+- **Rules:** the rider rates the driver, and the driver rates the rider: only on a completed trip, within 7 days, once each.
+- **Display:** `rating: { average, count, cancelRate }` on driver cards (riders see it) and on requests and the current trip (drivers see the rider's). `cancelRate` is the % of their completed or cancelled trips in the last 90 days that they cancelled (a no-show counts against the rider), `null` with no trips. Nobody sees a single rating, only staff.
 
 ### Report-a-problem form (`POST /trips/:id/report`)
 
 | Field | Rules |
 |---|---|
-| `category` | `unsafe_driving`, `harassment`, `rude_behaviour`, `asked_more_money`, `wrong_vehicle_or_driver`, `other` |
-| `details` | 10–1000 characters |
+| `category` | `unsafe_driving`, `harassment`, `rude_behaviour`, `asked_more_money`, `wrong_vehicle_or_driver`, `pressured_to_cancel`, `other` |
+| `details` | 10–1000 characters. Optional for `pressured_to_cancel` |
+
+`pressured_to_cancel` is the one-tap "Were you pressured to cancel?" report, only on a **cancelled** trip (otherwise 409).
 
 - Either side can report, once per trip.
 - The report goes to the ops queue (module 15).
 
-**Stored:** `trip_ratings` and `trip_reports` (with resolution, who closed it and when).
+**Stored:** `trip_ratings` (rider → driver), `rider_ratings` (driver → rider) and `trip_reports` (with resolution, who closed it and when).
+
+---
+
+## 8a. Support chat
+
+**Folder:** `src/support/`. One thread per app user with the support team (ops staff), encrypted at rest like trip chat.
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| GET | `/me/support` | app user | Their thread: `[{ id, text, fromSupport, at }]` (which staff member answered stays internal) |
+| POST | `/me/support` | app user (20 per 10 min) | `{ text }`, 1–1000 characters. Staff get the `support.message` event (no text) |
+| GET | `/admin/support?waiting&page` | ops | Threads, newest first: `userId`, `phone`, `name`, `lastAt`, `waiting` (the user wrote last). No message text |
+| GET | `/admin/support/:userId` | ops | The thread. Audit-logged (`support.viewed`) |
+| POST | `/admin/support/:userId` | ops | `{ text }` reply. Audit-logged; the user gets `support.reply` and a push without the text |
+
+Staff never open or answer their own thread.
 
 ---
 
@@ -390,9 +414,10 @@ The request stays open for 10 minutes. A rider can have only one open request.
 4. An agent handles the incident and closes it with an outcome.
 
 ### Forms
-- **Trusted contacts** (`PUT /me/trusted-contacts`): up to 3 `{ name, phone }` (Pakistani mobile), each phone only once.
+- **Trusted contacts** (`PUT /me/trusted-contacts`): up to **5** `{ name, phone }` (Pakistani mobile), each phone only once. On SOS they get an SMS with the tracking link: the rider's contacts always, and the driver's own contacts too when the driver pressed it.
 - **Trigger** (`POST /sos`): `{ tripId, lat, lng }`.
 - **Location updates** (`POST /sos/:id/location`): `{ lat, lng }`.
+- **"I'm safe"** (`POST /sos/:id/safe`): only the person who pressed SOS. Sets `safeAt` (the first tap's time), alerts staff (`sos.safe`) and is audit-logged. The incident **stays open** until an agent closes it, because someone can be forced to tap it.
 - **Recording upload slot** (`POST /sos/:id/recordings`): content type and size; returns a signed upload link.
 - **Close (agent):** `outcome` (`false_alarm`, `warning`, `ban`, `police_case`) and `notes` (5–2000 characters).
 
@@ -403,6 +428,7 @@ The request stays open for 10 minutes. A rider can have only one open request.
 | GET / PUT | `/me/trusted-contacts` | user | Contacts who get the SMS |
 | POST | `/sos` | rider or driver of a trip | Open (or return the running) incident |
 | POST | `/sos/:id/location` | participant | Live position |
+| POST | `/sos/:id/safe` | who pressed SOS | "I'm safe": flags it, doesn't close it |
 | POST | `/sos/:id/stream-token` | driver | LiveKit publish token |
 | POST | `/sos/:id/recordings` | participant | Upload slot |
 | GET | `/track/:token` | public | Positions for trusted contacts; gone when closed |
@@ -435,7 +461,7 @@ The request stays open for 10 minutes. A rider can have only one open request.
 | Method | Path | Who | What |
 |---|---|---|---|
 | POST | `/routes` | user | `{ from, to, vehicleType }`: turn-by-turn route from self-hosted Valhalla (car or motorcycle) |
-| POST | `/fares/estimate` | user | `{ pickup, dropoff, vehicleType }`: suggested fare |
+| POST | `/fares/estimate` | user | `{ pickup, dropoff, vehicleType }`: `suggestedFare`, `minFare`, `maxFare` (70%/150%) and `fareOptions`: 4 quick picks, one step below the suggestion, the suggestion and two above (240 → 220, 240, 260, 280) |
 | GET | `/places/search?q&lat&lng` | user | Our own landmarks first, then Photon (OpenStreetMap), limited to the region |
 | GET | `/places/reverse?lat&lng` | user | Address for a map pin |
 | GET / POST / DELETE | `/admin/landmarks` | ops | Local names OpenStreetMap doesn't know ("Saddar bus stop"). Audit-logged |
@@ -455,33 +481,41 @@ The request stays open for 10 minutes. A rider can have only one open request.
 
 **Folder:** `src/fees/`
 
-**Purpose:** no commission. Each driver pays a tiered daily fee for each shift day (04:00 to 03:59 Pakistan time).
+**Purpose:** no commission on fares. Each shift day (04:00 to 03:59 Pakistan time) the driver owes **8% of each completed ride, rounded per ride, until the day's cap**; rides after the cap are free. Paid afterwards, in the app; no advance balance.
 
-| Vehicle | Earned ≥ | Fee | Earned ≥ | Fee (cap) |
-|---|---|---|---|---|
-| Car | 1,300 | 180 PKR | 2,500 | 370 PKR |
-| Bike | 550 | 90 PKR | 1,200 | 160 PKR |
+| Vehicle | Rate | Daily cap |
+|---|---|---|
+| Motorbike (`bike`) | 8% | 200 PKR |
+| Rickshaw | 8% | 300 PKR |
+| Small car (`car`) | 8% | 400 PKR |
+| Premium | 8% | 500 PKR |
+
+Rates and caps live in `fee_config`; admins change them for a future day (module 16).
 
 ### Flow
-1. A job at 04:05 bills the previous shift day (one bill per driver per day). Each bill gets a payable bill number for 1Bill, JazzCash or Easypaisa.
-2. Every day a bill stays unpaid, the driver gets one alert, by SMS and push.
-3. A bill unpaid for **7 days** blocks going online, and the job takes blocked drivers offline. Finance can extend that date (module 16).
-4. When the payment partner calls our webhook, the bill is marked paid and the driver is unblocked at once.
+1. A job at 04:05 bills the previous shift day: one bill per driver per day, with our reference (`FEE…`).
+2. Once a day's dues are **2 days old**, the driver gets one alert a day, by SMS and push, until paid.
+3. A day still unpaid when its **5th day** starts (the shift day is day 1) blocks going online, and the job takes blocked drivers offline. Finance can extend that date (module 16).
+4. **Paying:** `POST /driver/fees/top-up` makes one checkout (`TOP…`) for every unpaid day. The app opens `checkoutUrl`. When the payment company confirms on the webhook, those days are marked paid and the driver is unblocked at once. Starting a new top-up cancels the older pending one, so the same days are never paid twice.
+
+The payment company isn't chosen yet: a stand-in gives `https://pay.invalid/checkout/<ref>` and refuses to run in production.
 
 ### Endpoints
 
 | Method | Path | Who | What |
 |---|---|---|---|
-| GET | `/driver/fees` | approved driver | Today's earnings against the tiers, the next step, unpaid bills, `blocked`, `blocksInDays` |
-| POST | `/webhooks/payments` | public, signed | Payment notice: `{ txnId, billRef, amount, paidAt }` |
+| GET | `/driver/fees` | approved driver | `vehicleType`, `percent`, `dailyCap`, `ridesToday`, `earningsToday`, `feeToday`, `capReached`, unpaid days (each with `blocksAt`), `unpaidTotal`, `blocked`, `blocksInDays` |
+| GET | `/driver/ranking` | approved driver | The Ranking screen: `tier` (`bronze`/`silver`/`gold`/`platinum`), `behaviourScore` (rating average), `ratings`, `cancelRate`, `completedRides`, `capStreak` (days in a row the cap was filled, today included once filled), `feeToday`, `dailyCap`. Tiers: Silver 50+ rides, ≥4.5, cancels ≤10%; Gold 200+, ≥4.7, ≤5%; Platinum 500+, ≥4.8, ≤3%. A badge only |
+| POST | `/driver/fees/top-up` | approved driver (10 per 10 min) | `{ ref, amount, days, checkoutUrl }`. 409 `Nothing to pay` when nothing is owed |
+| POST | `/webhooks/payments` | public, signed | Payment notice: `{ txnId, billRef, amount, paidAt }`; `billRef` is a top-up's `TOP…` (or one day's `FEE…`) |
 
 ### Webhook security
 - **Signature:** HMAC-SHA256 of the raw body, compared in constant time.
-- **Exact match:** the amount and bill must match exactly.
+- **Exact match:** the amount and reference must match exactly. A cancelled checkout that still took money is recorded as `not_unpaid` for finance to refund.
 - **Repeats:** a repeated `txnId` changes nothing.
 - **Record:** every notice is stored.
 
-**Stored:** `fee_config`, `fee_bills` (with `due_extended_to` and waiver), `payment_events` and `fee_alerts`.
+**Stored:** `fee_config`, `fee_bills` (with `due_extended_to` and waiver), `fee_topups`, `payment_events` and `fee_alerts`.
 
 ---
 
@@ -526,7 +560,7 @@ The request stays open for 10 minutes. A rider can have only one open request.
 | Method | Path | What |
 |---|---|---|
 | GET | `/admin/trips?status&phone&from&to&page` | Trips, newest first. Filter by rider's or driver's phone and Pakistan dates. No phones in the list |
-| GET | `/admin/trips/:id` | Full trip: both phones, car, times, rating, reports, **decrypted chat**, SOS links. Audit-logged |
+| GET | `/admin/trips/:id` | Full trip: both phones, car, times, cancel reason and note, both ratings (`rating`, `riderRating`), reports, **decrypted chat**, SOS links. Audit-logged |
 | GET | `/admin/reports?status&page` | The report queue, oldest open first |
 | POST | `/admin/reports/:id/close` | `{ resolution }`: what was found and done |
 | POST | `/admin/drivers/:id/suspend` | `{ reason }`: offline at once, no going online, the driver is notified |
@@ -555,9 +589,7 @@ Staff can't act on their own driver account. Every reason is stored in the audit
 **Folder:** `src/admin/` (`settings.ts`, `staff.ts`, `audit.ts`); admins only
 
 ### Fees and fares form (`PUT /admin/settings/fees` and `/admin/settings/fares`)
-- **Fee tiers:** `vehicleType`, `halfThreshold`, `halfFee`, `fullThreshold`, `fullFee`, `effectiveFrom`.
-  - The steps and fees must be in order.
-  - Each fee must be below the earnings that trigger it.
+- **Fee rate:** `vehicleType`, `percent` (1–30), `dailyCap` (PKR, 1–10,000), `effectiveFrom`.
 - **Fare rates:** `vehicleType`, `base`, `perKm`, `perMin`, `minimum`, `effectiveFrom`.
 - **Start date:** `effectiveFrom` must be a **future** shift day, so bills and fares already given never change.
 - **Withdrawing:** an upcoming change can be withdrawn (`DELETE /admin/settings/:kind/:id`) until it starts.

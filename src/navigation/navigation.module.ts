@@ -6,5 +6,6 @@ import { NavigationService } from './navigation.service.js';
 @Module({
   controllers: [NavigationController, AdminLandmarksController],
   providers: [NavigationService, Router, Geocoder],
+  exports: [NavigationService],
 })
 export class NavigationModule {}

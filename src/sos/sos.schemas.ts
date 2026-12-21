@@ -4,7 +4,7 @@ import { SOS_OUTCOMES, SOS_STATUSES } from '../db/schema.js';
 
 export const contactsSchema = z
   .array(z.strictObject({ name: z.string().trim().min(1).max(60), phone: pkMobile }))
-  .max(3)
+  .max(5)
   .refine((list) => new Set(list.map((c) => c.phone)).size === list.length, 'each phone only once');
 export type Contact = z.infer<typeof contactsSchema>[number];
 

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -34,9 +35,11 @@ import {
 } from '../db/schema.js';
 import { FeesService } from '../fees/fees.service.js';
 import { IntegrityService } from '../integrity/integrity.js';
+import { fareRange } from '../navigation/fare-rules.js';
+import { NavigationService } from '../navigation/navigation.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { arrivalMinutes, distanceKm, kmBetween, within } from './geo.js';
-import { RatingsService, type DriverRating } from './ratings.service.js';
+import { RatingsService, type Reputation } from './ratings.service.js';
 import type { CreateRide, DriverLocation } from './rides.schemas.js';
 
 const REQUEST_TTL_MS = 10 * 60_000;
@@ -70,6 +73,7 @@ export class RidesService {
     private readonly ratings: RatingsService,
     private readonly fees: FeesService,
     private readonly integrity: IntegrityService,
+    private readonly navigation: NavigationService,
   ) {}
 
   // ---------- Driver ----------
@@ -108,9 +112,11 @@ export class RidesService {
 
   async nearbyRequests(driverId: string) {
     const driver = await this.onlineDriver(driverId);
-    return this.db
+    const rows = await this.db
       .select({
         ...this.requestColumns(),
+        riderId: rideRequests.riderId,
+        riderName: users.name,
         distanceKm: distanceKm(
           rideRequests.pickupLat,
           rideRequests.pickupLng,
@@ -119,6 +125,7 @@ export class RidesService {
         ),
       })
       .from(rideRequests)
+      .innerJoin(users, eq(users.id, rideRequests.riderId))
       .where(this.visibleTo(driver))
       .orderBy(
         asc(
@@ -131,6 +138,8 @@ export class RidesService {
         ),
       )
       .limit(50);
+    const riders = await this.ratings.ofRiders([...new Set(rows.map((r) => r.riderId))]);
+    return rows.map(({ riderId, riderName, ...r }) => ({ ...forDriverEyes(r), rider: { firstName: firstName(riderName), rating: riders.get(riderId) } }));
   }
 
   /** Accept the rider's fare (same amount) or counter with another. One live offer per driver per request. */
@@ -141,18 +150,23 @@ export class RidesService {
         riderId: rideRequests.riderId,
         pickupLat: rideRequests.pickupLat,
         pickupLng: rideRequests.pickupLng,
+        suggestedFare: rideRequests.suggestedFare,
+        offeredFare: rideRequests.offeredFare,
+        autoMatch: rideRequests.autoMatch,
       })
       .from(rideRequests)
       .where(and(eq(rideRequests.id, requestId), this.visibleTo(driver)));
     if (!request)
       throw new NotFoundException('Ride request not found or no longer open');
+    assertInRange(amount, request.suggestedFare);
 
     const [offer] = await this.db
       .insert(rideOffers)
       .values({ rideRequestId: requestId, driverId, amount })
       .onConflictDoUpdate({
         target: [rideOffers.rideRequestId, rideOffers.driverId],
-        set: { amount, createdAt: new Date() },
+        // A new ask replaces the old one and any counter to it.
+        set: { amount, createdAt: new Date(), counterAmount: null, counterStatus: null },
         setWhere: eq(rideOffers.status, 'pending'),
       })
       .returning({
@@ -161,6 +175,14 @@ export class RidesService {
         status: rideOffers.status,
       });
     if (!offer) throw new ConflictException('This offer was already decided');
+
+    // Auto-match: the first driver who accepts the rider's own fare gets the ride, no picking.
+    if (request.autoMatch && amount === request.offeredFare) {
+      const trip = await this.acceptOffer(request.riderId, requestId, offer.id, { by: 'auto' }).catch((error: unknown) => {
+        throw error instanceof ConflictException ? new ConflictException('Another driver got this ride') : error;
+      });
+      return { ...offer, status: 'accepted' as const, tripId: trip.id };
+    }
 
     this.realtime.notify([request.riderId], 'ride.offer', {
       rideRequestId: requestId,
@@ -177,10 +199,11 @@ export class RidesService {
   // ---------- Rider ----------
 
   async createRequest(riderId: string, input: CreateRide) {
-    if (input.womenOnly) {
-      const [rider] = await this.db.select({ gender: users.gender }).from(users).where(eq(users.id, riderId));
-      if (rider?.gender !== 'female') throw new ForbiddenException(WOMEN_ONLY_FOR_WOMEN);
-    }
+    const [rider] = await this.db
+      .select({ gender: users.gender, showLocation: users.showLocationToDrivers })
+      .from(users)
+      .where(eq(users.id, riderId));
+    if (input.womenOnly && rider?.gender !== 'female') throw new ForbiddenException(WOMEN_ONLY_FOR_WOMEN);
     const now = new Date();
     // Expired requests stop counting as "open" before the one-open-request rule is checked.
     await this.db
@@ -195,6 +218,9 @@ export class RidesService {
       );
     if (await this.activeTrip('rider', riderId))
       throw new ConflictException('Finish your current trip first');
+    // Our own estimate, never the app's: the range can't be widened by a modified client.
+    const { suggestedFare } = await this.navigation.estimate(input.pickup, input.dropoff, input.vehicleType);
+    assertInRange(input.offeredFare, suggestedFare);
 
     let request: Request;
     try {
@@ -204,6 +230,8 @@ export class RidesService {
           riderId,
           vehicleType: input.vehicleType,
           womenOnly: input.womenOnly,
+          autoMatch: input.autoMatch,
+          exactPickup: rider?.showLocation ?? true,
           pickupLat: input.pickup.lat,
           pickupLng: input.pickup.lng,
           pickupAddress: input.pickup.address,
@@ -211,6 +239,7 @@ export class RidesService {
           dropoffLng: input.dropoff.lng,
           dropoffAddress: input.dropoff.address,
           offeredFare: input.offeredFare,
+          suggestedFare,
           expiresAt: new Date(now.getTime() + REQUEST_TTL_MS),
         })
         .returning();
@@ -225,7 +254,7 @@ export class RidesService {
     this.realtime.notify(
       nearby.map((d) => d.id),
       'ride.requested',
-      view,
+      await this.forDrivers(request),
     );
     return view;
   }
@@ -244,6 +273,8 @@ export class RidesService {
         id: rideOffers.id,
         amount: rideOffers.amount,
         status: rideOffers.status,
+        counterAmount: rideOffers.counterAmount,
+        counterStatus: rideOffers.counterStatus,
         createdAt: rideOffers.createdAt,
         driver: driverApplications,
         at: { lat: driverLocations.lat, lng: driverLocations.lng },
@@ -277,7 +308,8 @@ export class RidesService {
     };
   }
 
-  async acceptOffer(riderId: string, requestId: string, offerId: string) {
+  /** The rider picks an offer; also run for auto-match and for a driver accepting the rider's counter (`fare`). */
+  async acceptOffer(riderId: string, requestId: string, offerId: string, { fare, by = 'rider' }: { fare?: number; by?: 'rider' | 'driver' | 'auto' } = {}) {
     let result: { trip: typeof trips.$inferSelect; losers: string[] };
     try {
       result = await this.db.transaction(async (tx) => {
@@ -316,7 +348,7 @@ export class RidesService {
             rideRequestId: requestId,
             riderId,
             driverId: offer.driverId,
-            agreedFare: offer.amount,
+            agreedFare: fare ?? offer.amount,
           })
           .returning();
         const losers = await tx
@@ -337,17 +369,18 @@ export class RidesService {
         throw new ConflictException('This driver is no longer available');
       throw error;
     }
-    this.realtime.notify([result.trip.driverId], 'ride.accepted', result.trip);
+    // Whoever didn't tap "accept" hears about it.
+    this.realtime.notify(by === 'rider' ? [result.trip.driverId] : by === 'driver' ? [riderId] : [riderId, result.trip.driverId], 'ride.accepted', result.trip);
     this.realtime.notify(result.losers, 'ride.closed', {
       rideRequestId: requestId,
     });
     return result.trip;
   }
 
-  async cancelRequest(riderId: string, requestId: string) {
+  async cancelRequest(riderId: string, requestId: string, { reason, note }: { reason?: Request['cancelReason']; note?: string }) {
     const [request] = await this.db
       .update(rideRequests)
-      .set({ status: 'cancelled' })
+      .set({ status: 'cancelled', cancelReason: reason ?? null, cancelNote: note || null })
       .where(
         and(
           eq(rideRequests.id, requestId),
@@ -375,12 +408,61 @@ export class RidesService {
     return { status: 'cancelled' as const };
   }
 
+  /** The rider's one counter to a driver who asked more than the rider's fare: strictly between the two. */
+  async counterOffer(riderId: string, requestId: string, offerId: string, amount: number) {
+    const [row] = await this.db
+      .select({ request: rideRequests, offer: rideOffers })
+      .from(rideOffers)
+      .innerJoin(rideRequests, eq(rideRequests.id, rideOffers.rideRequestId))
+      .where(and(eq(rideOffers.id, offerId), eq(rideRequests.id, requestId), eq(rideRequests.riderId, riderId)));
+    if (!row) throw new NotFoundException('Offer not found');
+    const { request, offer } = row;
+    if (request.status !== 'open' || offer.status !== 'pending') throw new ConflictException('This offer is no longer open');
+    if (amount <= request.offeredFare || amount >= offer.amount)
+      throw new BadRequestException(`Your counter must be between Rs ${request.offeredFare} and Rs ${offer.amount}`);
+    assertInRange(amount, request.suggestedFare);
+    const [set] = await this.db
+      .update(rideOffers)
+      .set({ counterAmount: amount, counterStatus: 'pending' })
+      .where(and(eq(rideOffers.id, offerId), eq(rideOffers.status, 'pending'), eq(rideOffers.amount, offer.amount), isNull(rideOffers.counterStatus)))
+      .returning({ id: rideOffers.id });
+    if (!set) throw new ConflictException('You already countered this driver');
+    this.realtime.notify([offer.driverId], 'ride.counter', { rideRequestId: requestId, offerId, amount });
+    return { offerId, counterAmount: amount, counterStatus: 'pending' as const };
+  }
+
+  /** The driver accepts the rider's counter (the trip starts at that price) or declines it (their ask stands). */
+  async answerCounter(driverId: string, requestId: string, accept: boolean) {
+    const [offer] = await this.db
+      .select({ id: rideOffers.id, counterAmount: rideOffers.counterAmount, riderId: rideRequests.riderId })
+      .from(rideOffers)
+      .innerJoin(rideRequests, eq(rideRequests.id, rideOffers.rideRequestId))
+      .where(
+        and(
+          eq(rideOffers.rideRequestId, requestId),
+          eq(rideOffers.driverId, driverId),
+          eq(rideOffers.status, 'pending'),
+          eq(rideOffers.counterStatus, 'pending'),
+        ),
+      );
+    if (!offer) throw new NotFoundException('No counter waiting for you on this request');
+    if (accept) return this.acceptOffer(offer.riderId, requestId, offer.id, { fare: offer.counterAmount!, by: 'driver' });
+    await this.db.update(rideOffers).set({ counterStatus: 'declined' }).where(eq(rideOffers.id, offer.id));
+    this.realtime.notify([offer.riderId], 'ride.counter_declined', { rideRequestId: requestId, offerId: offer.id });
+    return { offerId: offer.id, counterStatus: 'declined' as const };
+  }
+
   /**
    * The rider raises their fare for everyone (inDrive-style counter): drivers nearby see it at once, and the request
    * gets a fresh 10 minutes. Up only: lowering after drivers have offered would be bait and switch.
    */
   async raiseFare(riderId: string, requestId: string, offeredFare: number) {
     const now = new Date();
+    const [current] = await this.db
+      .select({ suggestedFare: rideRequests.suggestedFare })
+      .from(rideRequests)
+      .where(and(eq(rideRequests.id, requestId), eq(rideRequests.riderId, riderId)));
+    if (current) assertInRange(offeredFare, current.suggestedFare);
     const [request] = await this.db
       .update(rideRequests)
       .set({ offeredFare, expiresAt: new Date(now.getTime() + REQUEST_TTL_MS) })
@@ -403,7 +485,7 @@ export class RidesService {
     this.realtime.notify(
       nearby.map((d) => d.id),
       'ride.updated',
-      view,
+      await this.forDrivers(request),
     );
     return view;
   }
@@ -609,6 +691,13 @@ export class RidesService {
     )!;
   }
 
+  /** A request as drivers see it: no rider identity, but the rider's stars and cancel rate. */
+  private async forDrivers(request: Request) {
+    const [rider] = await this.db.select({ name: users.name }).from(users).where(eq(users.id, request.riderId));
+    const rating = (await this.ratings.ofRiders([request.riderId])).get(request.riderId);
+    return { ...forDriverEyes(requestView(request)), rider: { firstName: firstName(rider?.name ?? null), rating } };
+  }
+
   private requestColumns() {
     const {
       riderId: _riderId,
@@ -618,6 +707,33 @@ export class RidesService {
     } = getTableColumns(rideRequests);
     return columns;
   }
+}
+
+/** Drivers see only a rider's first name ("Sara"), never the full name, before and during the trip request. */
+const firstName = (name: string | null) => name?.split(' ')[0] ?? null;
+
+/**
+ * "Show your location to drivers" off: until the rider accepts a driver, drivers see the pickup only to ~500 m
+ * (0.005°), the distance to 0.5 km, and no address. The trip itself has the exact point.
+ */
+function forDriverEyes<T extends { exactPickup: boolean; pickupLat: number; pickupLng: number; pickupAddress: string | null; distanceKm?: number }>(r: T) {
+  if (r.exactPickup) return r;
+  const coarse = (x: number) => Number((Math.round(x / 0.005) * 0.005).toFixed(3));
+  return {
+    ...r,
+    pickupLat: coarse(r.pickupLat),
+    pickupLng: coarse(r.pickupLng),
+    pickupAddress: null,
+    ...(r.distanceKm !== undefined && { distanceKm: Math.round(r.distanceKm * 2) / 2 }),
+  };
+}
+
+/** 400 unless the amount is within 70%-150% of the route's suggested fare. Requests from before the rule have none. */
+function assertInRange(amount: number, suggested: number | null) {
+  if (suggested === null) return;
+  const { minFare, maxFare } = fareRange(suggested);
+  if (amount < minFare || amount > maxFare)
+    throw new BadRequestException(`The fare must be between Rs ${minFare} and Rs ${maxFare} for this trip`);
 }
 
 const pickupOf = (r: { pickupLat: number; pickupLng: number }) => ({
@@ -631,7 +747,7 @@ function requestView({ riderId: _riderId, ...request }: Request) {
 }
 
 /** A driver as the rider sees them: first name and the vehicle to look for. No phone, no CNIC. */
-export function driverCard(d: typeof driverApplications.$inferSelect, rating?: DriverRating) {
+export function driverCard(d: typeof driverApplications.$inferSelect, rating?: Reputation) {
   return {
     rating,
     firstName: d.fullName.split(' ')[0],

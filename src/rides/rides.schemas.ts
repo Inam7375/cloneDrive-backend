@@ -19,6 +19,7 @@ const fare = z.int().min(50).max(50_000); // whole PKR
 export const createRideSchema = z.strictObject({
   vehicleType: z.enum(VEHICLE_TYPES),
   womenOnly: z.boolean().default(false),
+  autoMatch: z.boolean().default(false),
   pickup: place,
   dropoff: place,
   offeredFare: fare,
@@ -38,6 +39,8 @@ export const locationSchema = z.strictObject({
 export type DriverLocation = z.infer<typeof locationSchema>;
 
 export const offerSchema = z.strictObject({ amount: fare });
+export const counterSchema = z.strictObject({ amount: fare });
+export const counterReplySchema = z.strictObject({ accept: z.boolean() });
 export const fareSchema = z.strictObject({ offeredFare: fare });
 
 export const TRIP_ACTIONS = [
@@ -45,11 +48,26 @@ export const TRIP_ACTIONS = [
   'start',
   'complete',
   'cancel',
+  'no_show',
   'confirm',
 ] as const;
 export const tripActionSchema = z.enum(TRIP_ACTIONS);
 
 export const idSchema = z.uuid();
+
+// Both optional: an empty body (older apps) still cancels, with no reason saved.
+const cancelNote = z.string().trim().max(300).optional();
+export const cancelRequestSchema = z
+  .strictObject({ reason: z.enum(['plans_changed', 'fare_wrong', 'other']).optional(), note: cancelNote })
+  .default({});
+export const cancelTripSchema = z
+  .strictObject({
+    // Rider: plans_changed, wrong_pickup, long_wait, other. Driver: vehicle_problem, cant_do_ride, other.
+    reason: z.enum(['plans_changed', 'wrong_pickup', 'long_wait', 'vehicle_problem', 'cant_do_ride', 'other']).optional(),
+    note: cancelNote,
+  })
+  .default({});
+export type CancelTrip = z.infer<typeof cancelTripSchema>;
 
 export const historySchema = z.strictObject({
   as: z.enum(['rider', 'driver']), // the app's mode: trips taken, or trips driven

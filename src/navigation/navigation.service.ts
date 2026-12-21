@@ -5,7 +5,7 @@ import type { Database } from '../db/database.js';
 import { auditLog, fareConfig, landmarks } from '../db/schema.js';
 import { shiftDateOf } from '../fees/fee-rules.js';
 import { distanceKm, SERVICE_AREA } from '../rides/geo.js';
-import { suggestFare } from './fare-rules.js';
+import { fareOptions, fareRange, suggestFare } from './fare-rules.js';
 import { Geocoder, Router, type LatLng, type Place, type Vehicle } from './map-services.js';
 
 const BBOX: [number, number, number, number] = [SERVICE_AREA.minLng, SERVICE_AREA.minLat, SERVICE_AREA.maxLng, SERVICE_AREA.maxLat];
@@ -34,10 +34,13 @@ export class NavigationService {
       .orderBy(desc(fareConfig.effectiveFrom))
       .limit(1);
     if (!rates) throw new Error(`No fare rates configured for ${vehicle}`);
+    const suggestedFare = suggestFare(route.distanceKm, route.durationSec, rates);
     return {
       distanceKm: Math.round(route.distanceKm * 10) / 10,
       durationMin: Math.ceil(route.durationSec / 60),
-      suggestedFare: suggestFare(route.distanceKm, route.durationSec, rates),
+      suggestedFare,
+      ...fareRange(suggestedFare),
+      fareOptions: fareOptions(suggestedFare),
       shape: route.shape,
     };
   }

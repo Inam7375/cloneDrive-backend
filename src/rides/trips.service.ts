@@ -1,28 +1,36 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, desc, eq, inArray, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, lte, or, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/database.js';
 import {
   driverApplications,
   driverLocations,
   rideRequests,
+  riderRatings,
   TRIP_STATUSES,
   tripRatings,
   tripReports,
   trips,
 } from '../db/schema.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
-import type { HistoryQuery, TRIP_ACTIONS } from './rides.schemas.js';
+import type { CancelTrip, HistoryQuery, TRIP_ACTIONS } from './rides.schemas.js';
 import { RATE_WITHIN_MS, RatingsService } from './ratings.service.js';
 import { driverCard } from './rides.service.js';
 
 type Status = (typeof TRIP_STATUSES)[number];
 type Changes = Partial<typeof trips.$inferInsert>;
+type Party = { riderId: string; driverId: string };
+
+/** How long the driver waits at pickup before they may report a no-show. */
+export const NO_SHOW_WAIT_MS = 5 * 60_000;
+const RIDER_CANCEL_REASONS = new Set(['plans_changed', 'wrong_pickup', 'long_wait', 'other']);
+const DRIVER_CANCEL_REASONS = new Set(['vehicle_problem', 'cant_do_ride', 'other']);
 
 /** Who may do what, from which state. Every change is one conditional UPDATE, so double taps and races are safe. */
 const RULES: Record<
@@ -30,7 +38,9 @@ const RULES: Record<
   {
     by: 'driver' | 'rider' | 'either';
     from: Status[];
-    set: (userId: string) => Changes;
+    when?: () => SQL;
+    tooSoon?: string; // the 409 message when `when` isn't met yet
+    set: (userId: string, trip: Party) => Changes;
   }
 > = {
   arrive: {
@@ -56,6 +66,19 @@ const RULES: Record<
       status: 'cancelled',
       endedAt: new Date(),
       cancelledBy: userId,
+    }),
+  },
+  // The rider didn't come out. Counts as the rider's cancellation, so it doesn't hurt the driver's cancel rate.
+  no_show: {
+    by: 'driver',
+    from: ['driver_arrived'],
+    when: () => lte(trips.arrivedAt, new Date(Date.now() - NO_SHOW_WAIT_MS)),
+    tooSoon: 'Wait 5 minutes at pickup before reporting a no-show',
+    set: (_userId, trip) => ({
+      status: 'cancelled',
+      endedAt: new Date(),
+      cancelledBy: trip.riderId,
+      cancelReason: 'no_show',
     }),
   },
   confirm: {
@@ -114,6 +137,8 @@ export class TripsService {
         address: request.dropoffAddress,
       },
       driver: driverCard(driver, (await this.ratings.of([trip.driverId])).get(trip.driverId)),
+      // The driver sees the rider's stars and cancel rate, not who rated.
+      rider: isRider ? undefined : { rating: (await this.ratings.ofRiders([trip.riderId])).get(trip.riderId) },
       driverLocation:
         isRider && location
           ? {
@@ -137,12 +162,14 @@ export class TripsService {
         request: rideRequests,
         driver: driverApplications,
         stars: tripRatings.stars,
+        riderStars: riderRatings.stars,
         reportId: tripReports.id,
       })
       .from(trips)
       .innerJoin(rideRequests, eq(rideRequests.id, trips.rideRequestId))
       .innerJoin(driverApplications, eq(driverApplications.userId, trips.driverId))
       .leftJoin(tripRatings, eq(tripRatings.tripId, trips.id))
+      .leftJoin(riderRatings, eq(riderRatings.tripId, trips.id))
       .leftJoin(tripReports, and(eq(tripReports.tripId, trips.id), eq(tripReports.reporterId, userId)))
       .where(
         and(
@@ -156,11 +183,15 @@ export class TripsService {
     const rateAfter = Date.now() - RATE_WITHIN_MS;
     return {
       hasMore: rows.length > PAGE,
-      trips: rows.slice(0, PAGE).map(({ trip, request, driver, stars, reportId }) => ({
+      trips: rows.slice(0, PAGE).map(({ trip, request, driver, stars, riderStars, reportId }) => {
+        // The rating this user gave on the trip (never the one they got).
+        const myRating = as === 'rider' ? stars : riderStars;
+        return {
         id: trip.id,
         role: as,
         status: trip.status,
         cancelledByMe: trip.cancelledBy === userId,
+        cancelReason: trip.cancelReason,
         agreedFare: trip.agreedFare,
         vehicleType: request.vehicleType,
         pickupAddress: request.pickupAddress,
@@ -168,20 +199,15 @@ export class TripsService {
         createdAt: trip.createdAt,
         endedAt: trip.endedAt,
         reported: reportId !== null,
-        ...(as === 'rider' && {
-          driver: driverCard(driver),
-          myRating: stars,
-          canRate:
-            stars === null &&
-            trip.status === 'completed' &&
-            !!trip.endedAt &&
-            trip.endedAt.getTime() > rateAfter,
-        }),
-      })),
+        myRating,
+        canRate: myRating === null && trip.status === 'completed' && !!trip.endedAt && trip.endedAt.getTime() > rateAfter,
+        ...(as === 'rider' && { driver: driverCard(driver) }),
+      };
+      }),
     };
   }
 
-  async act(userId: string, tripId: string, action: keyof typeof RULES) {
+  async act(userId: string, tripId: string, action: keyof typeof RULES, cancel: CancelTrip = {}) {
     const [trip] = await this.db
       .select({ riderId: trips.riderId, driverId: trips.driverId })
       .from(trips)
@@ -197,21 +223,32 @@ export class TripsService {
     const role = trip.driverId === userId ? 'driver' : 'rider';
     if (rule.by !== 'either' && rule.by !== role)
       throw new ForbiddenException(`Only the ${rule.by} can ${action}`);
+    const changes = rule.set(userId, trip);
+    if (action === 'cancel' && cancel.reason) {
+      if (!(role === 'rider' ? RIDER_CANCEL_REASONS : DRIVER_CANCEL_REASONS).has(cancel.reason))
+        throw new BadRequestException(`A ${role} can't cancel for "${cancel.reason}"`);
+      Object.assign(changes, { cancelReason: cancel.reason, cancelNote: cancel.note || null });
+    }
 
     const [updated] = await this.db
       .update(trips)
-      .set(rule.set(userId))
-      .where(and(eq(trips.id, tripId), inArray(trips.status, rule.from)))
+      .set(changes)
+      .where(and(eq(trips.id, tripId), inArray(trips.status, rule.from), rule.when?.()))
       .returning();
-    if (!updated)
-      throw new ConflictException(
-        `Cannot ${action} a trip in its current state`,
-      );
+    if (!updated) {
+      const [now] = rule.when
+        ? await this.db.select({ id: trips.id }).from(trips).where(and(eq(trips.id, tripId), inArray(trips.status, rule.from)))
+        : [];
+      throw new ConflictException(now ? rule.tooSoon : `Cannot ${action} a trip in its current state`);
+    }
 
     this.realtime.notify([updated.riderId, updated.driverId], 'trip.updated', {
       id: updated.id,
       status: updated.status,
       riderConfirmedEnd: updated.riderConfirmedEnd,
+      // Lets the other side's app ask "Were you pressured to cancel?" (POST /trips/:id/report, pressured_to_cancel).
+      cancelledBy: updated.cancelledBy && (updated.cancelledBy === updated.riderId ? 'rider' : 'driver'),
+      cancelReason: updated.cancelReason,
     });
     return updated;
   }

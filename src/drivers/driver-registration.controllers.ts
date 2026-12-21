@@ -90,6 +90,6 @@ export class AdminDriverApplicationsController {
     @Param('userId', { schema: userIdSchema }) userId: string,
     @Body({ schema: rejectSchema }) body: z.infer<typeof rejectSchema>,
   ) {
-    return this.registration.reject({ id: staffId, ip }, userId, body.reason);
+    return this.registration.reject({ id: staffId, ip }, userId, body.reason, body.documents);
   }
 }

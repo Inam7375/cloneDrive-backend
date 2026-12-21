@@ -12,8 +12,14 @@ import { CurrentUser } from '@nestjs/authentication';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import { IntegrityService } from '../integrity/integrity.js';
+import { RankingService } from './ranking.js';
 import { RidesService } from './rides.service.js';
 import {
+  cancelRequestSchema,
+  cancelTripSchema,
+  counterReplySchema,
+  counterSchema,
+  type CancelTrip,
   createRideSchema,
   fareSchema,
   historySchema,
@@ -60,6 +66,18 @@ export class RiderRidesController {
     return this.rides.acceptOffer(riderId, id, offerId);
   }
 
+  /** One counter to this driver's ask, between the rider's fare and the ask; the driver accepts or declines. */
+  @Post(':id/offers/:offerId/counter')
+  @HttpCode(200)
+  counter(
+    @CurrentUser('id') riderId: string,
+    @Param('id', { schema: idSchema }) id: string,
+    @Param('offerId', { schema: idSchema }) offerId: string,
+    @Body({ schema: counterSchema }) body: z.infer<typeof counterSchema>,
+  ) {
+    return this.rides.counterOffer(riderId, id, offerId, body.amount);
+  }
+
   @Post(':id/offers/:offerId/decline')
   @HttpCode(200)
   decline(
@@ -84,8 +102,9 @@ export class RiderRidesController {
   cancel(
     @CurrentUser('id') riderId: string,
     @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: cancelRequestSchema }) body: z.infer<typeof cancelRequestSchema>,
   ) {
-    return this.rides.cancelRequest(riderId, id);
+    return this.rides.cancelRequest(riderId, id, body);
   }
 }
 
@@ -94,7 +113,14 @@ export class DriverRidesController {
   constructor(
     private readonly rides: RidesService,
     private readonly integrity: IntegrityService,
+    private readonly ranking: RankingService,
   ) {}
+
+  /** The Ranking screen: tier, Behaviour Score, cancel %, rides, cap streak. */
+  @Get('ranking')
+  rank(@CurrentUser('id') driverId: string) {
+    return this.ranking.of(driverId);
+  }
 
   /** For the Play Integrity token sent with the next offline → online location. */
   @Get('integrity-nonce')
@@ -124,6 +150,17 @@ export class DriverRidesController {
     @Body({ schema: offerSchema }) body: z.infer<typeof offerSchema>,
   ) {
     return this.rides.makeOffer(driverId, id, body.amount);
+  }
+
+  /** The driver's answer to the rider's counter: accepting starts the trip at the counter price. */
+  @Post('ride-requests/:id/counter')
+  @HttpCode(200)
+  answerCounter(
+    @CurrentUser('id') driverId: string,
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: counterReplySchema }) body: z.infer<typeof counterReplySchema>,
+  ) {
+    return this.rides.answerCounter(driverId, id, body.accept);
   }
 }
 
@@ -205,7 +242,18 @@ export class TripsController {
     return this.ratings.report(userId, id, body);
   }
 
-  /** arrive | start | complete (driver), cancel (either, before start), confirm (rider, after complete). */
+  /** Either side, before the ride starts, with an optional reason and note. */
+  @Post(':id/cancel')
+  @HttpCode(200)
+  cancelTrip(
+    @CurrentUser('id') userId: string,
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: cancelTripSchema }) body: CancelTrip,
+  ) {
+    return this.trips.act(userId, id, 'cancel', body);
+  }
+
+  /** arrive | start | complete | no_show (driver), confirm (rider, after complete). */
   @Post(':id/:action')
   @HttpCode(200)
   act(

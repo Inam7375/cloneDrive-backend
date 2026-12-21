@@ -51,6 +51,12 @@ export class SosController {
     return this.sos.addLocation(userId, incidentId, at);
   }
 
+  @Post(':id/safe')
+  @HttpCode(200)
+  safe(@CurrentUser('id') userId: string, @Param('id', id) incidentId: string) {
+    return this.sos.markSafe(userId, incidentId);
+  }
+
   @Post(':id/stream-token')
   @HttpCode(200)
   streamToken(@CurrentUser('id') userId: string, @Param('id', id) incidentId: string) {

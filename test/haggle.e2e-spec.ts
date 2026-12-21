@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { RealtimeGateway } from '../src/realtime/realtime.gateway.js';
-import { createTestApp, deviceOk, makeDriver, makeUser } from './test-app.js';
+import { createTestApp, deviceOk, fakeValhalla, makeDriver, makeUser } from './test-app.js';
 
 const PICKUP = { lat: 33.7213, lng: 73.0571, address: 'F-7 Markaz, Islamabad' };
 const DROPOFF = { lat: 33.6938, lng: 73.0652, address: 'Blue Area, Islamabad' };
@@ -35,6 +35,7 @@ describe('Haggling: decline, raise fare, arrival time (e2e)', () => {
     (await http().get('/driver/ride-requests').set('authorization', auth).expect(200)).body as { id: string; offeredFare: number }[];
 
   beforeAll(async () => {
+    fakeValhalla();
     t = await createTestApp();
     app = t.app;
   });
@@ -81,7 +82,9 @@ describe('Haggling: decline, raise fare, arrival time (e2e)', () => {
     const raise = (auth: string, offeredFare: unknown) =>
       http().put(`/rides/${id}/fare`).set('authorization', auth).send({ offeredFare });
 
-    await raise(rider.auth, 350).expect(409); // down: refused
+    await raise(rider.auth, 390).expect(409); // down: refused
+    await raise(rider.auth, 350).expect(400); // below 70% of the suggested 540
+    await raise(rider.auth, 820).expect(400); // above 150%
     await raise(rider.auth, 400).expect(409); // same: refused
     await raise(rider.auth, 'lots').expect(400);
     await raise((await makeUser(app, t.db)).auth, 900).expect(409); // someone else's request

@@ -19,6 +19,8 @@ import { PushService } from '../push/push.js';
 
 type Application = typeof driverApplications.$inferSelect;
 type DocumentType = (typeof DOCUMENT_TYPES)[number];
+// The Terms say no police character certificate is needed (owner, 22 Dec 2026); it can still be uploaded.
+const REQUIRED_DOCUMENTS = DOCUMENT_TYPES.filter((t) => t !== 'police_certificate');
 type Reviewer = { id: string; ip: string | undefined };
 
 const EDITABLE = ['draft', 'rejected'] as const;
@@ -41,7 +43,7 @@ export class DriverRegistrationService {
     return {
       application: application ? this.publicView(application) : null,
       documents,
-      missingDocuments: DOCUMENT_TYPES.filter((t) => !documents.some((d) => d.type === t)),
+      missingDocuments: REQUIRED_DOCUMENTS.filter((t) => !documents.some((d) => d.type === t)),
     };
   }
 
@@ -107,13 +109,13 @@ export class DriverRegistrationService {
 
   async submit(userId: string) {
     const documents = await this.documents(userId);
-    const missing = DOCUMENT_TYPES.filter((t) => !documents.some((d) => d.type === t));
+    const missing = REQUIRED_DOCUMENTS.filter((t) => !documents.some((d) => d.type === t));
     if (missing.length) throw new BadRequestException(`Missing documents: ${missing.join(', ')}`);
 
     const now = new Date();
     const [row] = await this.db
       .update(driverApplications)
-      .set({ status: 'submitted', submittedAt: now, updatedAt: now })
+      .set({ status: 'submitted', submittedAt: now, updatedAt: now, rejectedDocuments: null })
       .where(and(eq(driverApplications.userId, userId), eq(driverApplications.status, 'draft')))
       .returning();
     if (!row) throw new ConflictException('No draft application to submit');
@@ -161,17 +163,17 @@ export class DriverRegistrationService {
   }
 
   approve(reviewer: Reviewer, userId: string) {
-    return this.decide(reviewer, userId, { status: 'approved', rejectionReason: null });
+    return this.decide(reviewer, userId, { status: 'approved', rejectionReason: null, rejectedDocuments: null });
   }
 
-  reject(reviewer: Reviewer, userId: string, reason: string) {
-    return this.decide(reviewer, userId, { status: 'rejected', rejectionReason: reason });
+  reject(reviewer: Reviewer, userId: string, reason: string, documents?: DocumentType[]) {
+    return this.decide(reviewer, userId, { status: 'rejected', rejectionReason: reason, rejectedDocuments: documents?.length ? documents : null });
   }
 
   private async decide(
     reviewer: Reviewer,
     userId: string,
-    decision: { status: 'approved' | 'rejected'; rejectionReason: string | null },
+    decision: { status: 'approved' | 'rejected'; rejectionReason: string | null; rejectedDocuments: DocumentType[] | null },
   ) {
     if (reviewer.id === userId) throw new ForbiddenException('Staff cannot review their own application');
     const view = await this.db.transaction(async (tx) => {

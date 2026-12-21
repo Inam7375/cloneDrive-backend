@@ -61,7 +61,7 @@ describe('Ratings and reports (e2e)', () => {
 
     for (const bad of [{ stars: 0 }, { stars: 6 }, { stars: 4.5 }, { stars: 5, comment: 'x'.repeat(301) }, { stars: 5, tip: 1 }])
       await rate(rider.auth, id, bad).expect(400);
-    await rate(driver.auth, id, { stars: 1 }).expect(404); // drivers don't rate here
+    await rate(driver.auth, id, { stars: 1 }).expect(200); // the driver rates the rider, separately
     await rate(stranger.auth, id, { stars: 1 }).expect(404);
     await rate(rider.auth, id, { stars: 5, comment: 'Safe and on time' }).expect(200);
     await rate(rider.auth, id, { stars: 1 }).expect(409);
@@ -79,13 +79,13 @@ describe('Ratings and reports (e2e)', () => {
 
     await trip(rider.id, driver.id, 'in_progress');
     const current = await http().get('/trips/current').set('authorization', rider.auth).expect(200);
-    expect(current.body.trip.driver.rating).toEqual({ average: 4.3, count: 3 });
+    expect(current.body.trip.driver.rating).toEqual({ average: 4.3, count: 3, cancelRate: 0 });
 
     const fresh = await makeDriver(app, t.db);
     const other = await makeUser(app, t.db);
     await trip(other.id, fresh.id, 'in_progress');
     const res = await http().get('/trips/current').set('authorization', other.auth).expect(200);
-    expect(res.body.trip.driver.rating).toEqual({ average: null, count: 0 });
+    expect(res.body.trip.driver.rating).toEqual({ average: null, count: 0, cancelRate: null });
   });
 
   it('either side reports a problem once; staff are alerted', async () => {

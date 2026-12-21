@@ -1,0 +1,1 @@
+ALTER TABLE "driver_applications" ADD COLUMN "rejected_documents" "driver_document_type"[];

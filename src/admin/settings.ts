@@ -25,11 +25,12 @@ import { addDays, shiftDateOf } from '../fees/fee-rules.js';
 const pkr = z.number().int().min(0).max(100_000);
 const effectiveFrom = z.iso.date();
 
-export const feeTiersSchema = z
-  .strictObject({ vehicleType: z.enum(VEHICLE_TYPES), halfThreshold: pkr, halfFee: pkr, fullThreshold: pkr, fullFee: pkr, effectiveFrom })
-  .refine((t) => t.halfThreshold > 0 && t.halfThreshold < t.fullThreshold, 'The first step must be below the second')
-  .refine((t) => t.halfFee > 0 && t.halfFee < t.fullFee, 'The first fee must be below the second')
-  .refine((t) => t.halfFee < t.halfThreshold && t.fullFee < t.fullThreshold, 'A fee must be less than the earnings that trigger it');
+export const feeTiersSchema = z.strictObject({
+  vehicleType: z.enum(VEHICLE_TYPES),
+  percent: z.number().int().min(1).max(30), // % of each completed ride
+  dailyCap: z.number().int().min(1).max(10_000), // whole PKR a shift day
+  effectiveFrom,
+});
 
 export const fareRatesSchema = z
   .strictObject({ vehicleType: z.enum(VEHICLE_TYPES), base: pkr, perKm: pkr, perMin: pkr, minimum: pkr, effectiveFrom })

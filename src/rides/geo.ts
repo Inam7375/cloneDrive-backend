@@ -48,7 +48,7 @@ export function kmBetween(a: { lat: number; lng: number }, b: { lat: number; lng
 }
 
 // Islamabad/Rawalpindi city traffic; roads are ~1.4x the straight line.
-const CITY_KMH = { car: 22, bike: 26 } as const;
+const CITY_KMH = { bike: 26, rickshaw: 18, car: 22, premium: 22 } as const;
 const ROAD_FACTOR = 1.4;
 
 /**
