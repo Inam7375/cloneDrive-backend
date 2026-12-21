@@ -397,7 +397,7 @@ The request stays open for 10 minutes. A rider can have only one open request.
 4. An agent handles the incident and closes it with an outcome.
 
 ### Forms
-- **Trusted contacts** (`PUT /me/trusted-contacts`): up to 3 `{ name, phone }` (Pakistani mobile), each phone only once.
+- **Trusted contacts** (`PUT /me/trusted-contacts`): up to **5** `{ name, phone }` (Pakistani mobile), each phone only once. On SOS they get an SMS with the tracking link: the rider's contacts always, and the driver's own contacts too when the driver pressed it.
 - **Trigger** (`POST /sos`): `{ tripId, lat, lng }`.
 - **Location updates** (`POST /sos/:id/location`): `{ lat, lng }`.
 - **"I'm safe"** (`POST /sos/:id/safe`): only the person who pressed SOS. Sets `safeAt` (the first tap's time), alerts staff (`sos.safe`) and is audit-logged. The incident **stays open** until an agent closes it, because someone can be forced to tap it.

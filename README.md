@@ -117,7 +117,7 @@ Spec 2.1: rider and driver talk without ever seeing each other's number.
 
 - Rider or driver presses SOS on an active trip. One live incident per trip; pressing again returns it.
 - On trigger: `sos.opened` to every connected staff socket (the dashboard alert list), `sos.started` to both phones. The driver app starts camera + mic and streams to LiveKit room `sos-<id>`; the rider app records audio.
-- The rider's trusted contacts (max 3) get an SMS with `<TRACKING_BASE_URL>/t/<token>`. The page calls `GET /track/:token`: latest rider and driver positions only, no names or phones. The link stops working (410) once the incident closes.
+- The rider's trusted contacts (max 5), and the driver's own when the driver pressed SOS, get an SMS with `<TRACKING_BASE_URL>/t/<token>`. The page calls `GET /track/:token`: latest rider and driver positions only, no names or phones. The link stops working (410) once the incident closes.
 - Every 15 s the server asks LiveKit if the driver's video is live. Missing for more than 60 s: the driver is suspended pending review and taken offline. If LiveKit is unreachable, nobody is suspended.
 - Closing needs an outcome. `false_alarm` / `warning`: a suspension caused by this incident is lifted. `ban` / `police_case`: the driver stays suspended; `police_case` also puts the recordings on legal hold.
 - Driver video is recorded on the server: whenever the 15 s check sees the driver's video live and no recording running, it starts a LiveKit Egress recording (`StartEgress`, participant video + audio) to `sos/<incident>/<driver>/server-<ms>.mp4` and registers it (`size_bytes` 0 = server recording). LiveKit Egress must be configured with our R2 bucket as its storage; no storage secret goes in the request.
@@ -126,7 +126,7 @@ Spec 2.1: rider and driver talk without ever seeing each other's number.
 
 | Method | Path | Who | What |
 |---|---|---|---|
-| GET / PUT | `/me/trusted-contacts` | any user | `{ contacts: [{ name, phone }] }`, max 3, replaces the list |
+| GET / PUT | `/me/trusted-contacts` | any user | `{ contacts: [{ name, phone }] }`, max 5, replaces the list |
 | POST | `/sos` | rider/driver of the trip | `{ tripId, lat, lng }` |
 | POST | `/sos/:id/location` | rider/driver | `{ lat, lng }`; pushed to staff as `sos.location` |
 | POST | `/sos/:id/stream-token` | driver | LiveKit publish-only token, 10 min |

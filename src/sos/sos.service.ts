@@ -111,7 +111,7 @@ export class SosService {
     this.realtime.notifyStaff('sos.opened', { id: incident.id, tripId, triggeredBy: userId === trip.riderId ? 'rider' : 'driver', ...at });
     // The driver's app starts camera + mic on this event, without a tap (spec 2.4.2); the rider's app starts audio.
     this.realtime.notify([trip.riderId, trip.driverId], 'sos.started', { incidentId: incident.id });
-    await this.alertContacts(trip.riderId, token);
+    await this.alertContacts(trip, userId, token);
     return participantView(incident, userId);
   }
 
@@ -513,17 +513,29 @@ export class SosService {
     return incident;
   }
 
-  private async alertContacts(riderId: string, token: string) {
-    const [rider] = await this.db.select({ phone: users.phone }).from(users).where(eq(users.id, riderId));
+  /** The rider's contacts always; the driver's own contacts too when the driver pressed SOS. Up to 5 each. */
+  private async alertContacts(trip: { riderId: string; driverId: string }, pressedBy: string, token: string) {
     const link = new URL(`/t/${token}`, this.config.TRACKING_BASE_URL).toString();
-    const message = `EMERGENCY: ${rider.phone} pressed SOS during a ride. Live location: ${link} . Our safety desk is responding. Call 15 if needed.`;
-    for (const c of await this.contacts(riderId)) {
-      try {
-        await this.sms.send(c.phone, message);
-      } catch (error) {
-        this.logger.error(`SOS contact SMS failed for rider ${riderId}`, error as Error);
-      }
+    const tail = `Live location: ${link} . Our safety desk is responding. Call 15 if needed.`;
+    const [rider] = await this.db.select({ phone: users.phone }).from(users).where(eq(users.id, trip.riderId));
+    const notes = [
+      {
+        of: trip.riderId,
+        message: pressedBy === trip.riderId ? `EMERGENCY: ${rider.phone} pressed SOS during a ride. ${tail}` : `EMERGENCY: SOS was pressed during ${rider.phone}'s ride. ${tail}`,
+      },
+    ];
+    if (pressedBy === trip.driverId) {
+      const [driver] = await this.db.select({ phone: users.phone }).from(users).where(eq(users.id, trip.driverId));
+      notes.push({ of: trip.driverId, message: `EMERGENCY: ${driver.phone} pressed SOS during a ride they were driving. ${tail}` });
     }
+    for (const { of, message } of notes)
+      for (const c of await this.contacts(of)) {
+        try {
+          await this.sms.send(c.phone, message);
+        } catch (error) {
+          this.logger.error(`SOS contact SMS failed for user ${of}`, error as Error);
+        }
+      }
   }
 
   /** Staff never handle an incident they are the rider or driver of. */
