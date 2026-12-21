@@ -18,6 +18,7 @@ import { ProfileModule } from './users/profile.js';
 import { PhotosModule } from './users/photos.js';
 import { PlacesModule } from './users/places.js';
 import { OpsModule } from './admin/ops.js';
+import { SupportModule } from './support/support.js';
 import { SettingsModule } from './admin/settings.js';
 import { StaffModule } from './admin/staff.js';
 import { AuditModule } from './admin/audit.js';
@@ -63,6 +64,7 @@ class HealthController {
     SosModule,
     NavigationModule,
     OpsModule,
+    SupportModule,
     SettingsModule,
     StaffModule,
     AuditModule,

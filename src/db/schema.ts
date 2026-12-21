@@ -638,6 +638,21 @@ export const tripMessages = pgTable(
   (t) => [index('trip_messages_trip_idx').on(t.tripId, t.id)],
 );
 
+// ---- Support chat ----
+
+// One thread per app user with the support team. Encrypted like trip chat (FieldCipher).
+export const supportMessages = pgTable(
+  'support_messages',
+  {
+    id: bigserial({ mode: 'number' }).primaryKey(),
+    userId: uuid('user_id').notNull().references(() => users.id), // whose thread
+    staffId: uuid('staff_id').references(() => users.id), // null = written by the user
+    sealed: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('support_messages_user_idx').on(t.userId, t.id)],
+);
+
 // ---- Share trip ----
 
 // Live tracking links a rider or driver sends to family during a trip (spec 2.1). Only the token's hash is kept;

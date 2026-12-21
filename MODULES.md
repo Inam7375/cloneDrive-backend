@@ -353,6 +353,22 @@ The request stays open for 10 minutes. A rider can have only one open request.
 
 ---
 
+## 8a. Support chat
+
+**Folder:** `src/support/`. One thread per app user with the support team (ops staff), encrypted at rest like trip chat.
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| GET | `/me/support` | app user | Their thread: `[{ id, text, fromSupport, at }]` (which staff member answered stays internal) |
+| POST | `/me/support` | app user (20 per 10 min) | `{ text }`, 1–1000 characters. Staff get the `support.message` event (no text) |
+| GET | `/admin/support?waiting&page` | ops | Threads, newest first: `userId`, `phone`, `name`, `lastAt`, `waiting` (the user wrote last). No message text |
+| GET | `/admin/support/:userId` | ops | The thread. Audit-logged (`support.viewed`) |
+| POST | `/admin/support/:userId` | ops | `{ text }` reply. Audit-logged; the user gets `support.reply` and a push without the text |
+
+Staff never open or answer their own thread.
+
+---
+
 ## 8. In-app chat and calls
 
 **Folder:** `src/rides/comms.service.ts`

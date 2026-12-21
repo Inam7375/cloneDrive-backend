@@ -91,7 +91,7 @@ type P = Record<string, unknown>;
 const MESSAGES: Record<string, (p: P) => Omit<PushMessage, 'event'> | null> = {
   'ride.requested': (p) => ({ title: 'New ride request', body: `PKR ${String(p.offeredFare)} offered near you`, ttlSeconds: 60, channel: 'ride_requests' }),
   'ride.offer': (p) => ({ title: 'New fare offer', body: `A driver offered PKR ${String(p.amount)}`, ttlSeconds: 60 }),
-  'ride.accepted': () => ({ title: 'Ride accepted', body: 'The rider accepted your offer. Head to the pickup.' }),
+  'ride.accepted': () => ({ title: 'Ride matched', body: 'Your ride is confirmed. Open the app for the details.' }), // goes to drivers and, after auto-match or a counter, riders
   'trip.updated': (p) =>
     p.status === 'driver_arrived'
       ? { title: 'Your driver has arrived', body: 'Your driver is waiting at the pickup.' }
@@ -112,6 +112,9 @@ const MESSAGES: Record<string, (p: P) => Omit<PushMessage, 'event'> | null> = {
   'fees.paid': () => ({ title: 'Fee paid', body: 'Thank you. Your payment was received.' }),
   'driver.approved': () => ({ title: 'You are approved', body: 'You can go online and take rides now.' }),
   'driver.rejected': () => ({ title: 'Registration needs changes', body: 'Open the app to see what to fix.' }),
+  'ride.counter': (p) => ({ title: 'Counter offer', body: `A rider offers PKR ${String(p.amount)}. Accept or decline.`, ttlSeconds: 60 }),
+  'ride.counter_declined': () => ({ title: 'Counter declined', body: 'The driver kept their price. You can still accept it.', ttlSeconds: 60 }),
+  'support.reply': () => ({ title: 'Support replied', body: 'Open the app to read the reply.' }), // the text stays off the lock screen
 };
 
 const MAX_TOKENS_PER_USER = 5; // phones a user can get notifications on; the oldest drop off
