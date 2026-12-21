@@ -314,16 +314,15 @@ export const trips = pgTable(
 
 // ---- Daily driver fee ----
 
-// Tiers change here, not in code. The row with the latest effective_from on or before the shift date applies.
+// Rates change here, not in code. The row with the latest effective_from on or before the shift date applies.
+// Owner rule (22 Dec 2026): 8% of each completed ride until the daily cap.
 export const feeConfig = pgTable(
   'fee_config',
   {
     id: bigserial({ mode: 'number' }).primaryKey(),
     vehicleType: vehicleType('vehicle_type').notNull(),
-    halfThreshold: integer('half_threshold').notNull(),
-    halfFee: integer('half_fee').notNull(),
-    fullThreshold: integer('full_threshold').notNull(),
-    fullFee: integer('full_fee').notNull(),
+    percent: integer().notNull(),
+    dailyCap: integer('daily_cap').notNull(), // whole PKR
     effectiveFrom: date('effective_from', { mode: 'string' }).notNull(),
   },
   (t) => [unique('fee_config_vehicle_date').on(t.vehicleType, t.effectiveFrom)],
@@ -340,16 +339,33 @@ export const feeBills = pgTable(
     vehicleType: vehicleType('vehicle_type').notNull(),
     earnings: integer().notNull(),
     fee: integer().notNull(),
-    billRef: text('bill_ref').notNull().unique(), // the number the driver pays in JazzCash/Easypaisa
+    billRef: text('bill_ref').notNull().unique(), // our payment reference for this day (FEE...)
     status: feeBillStatus().notNull().default('unpaid'),
     paidAt: timestamp('paid_at', { withTimezone: true }),
     waivedBy: uuid('waived_by').references(() => users.id),
     waivedReason: text('waived_reason'),
-    // Finance can push the block date out (spec 2.3); unset = created + 7 days.
+    // Finance can push the block date out (spec 2.3); unset = the start of the 5th day.
     dueExtendedTo: timestamp('due_extended_to', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [unique('fee_bills_one_per_shift').on(t.driverId, t.shiftDate), index('fee_bills_status_idx').on(t.status, t.driverId)],
+);
+
+// An in-app top-up: one checkout that pays every day unpaid when it was started. A newer top-up cancels older pending ones,
+// so the same days can't be paid twice.
+export const feeTopups = pgTable(
+  'fee_topups',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    driverId: uuid('driver_id').notNull().references(() => users.id),
+    ref: text().notNull().unique(), // TOP...
+    amount: integer().notNull(),
+    billIds: uuid('bill_ids').array().notNull(),
+    status: text().notNull().default('pending'), // pending | paid | cancelled
+    createdAt: createdAt(),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+  },
+  (t) => [index('fee_topups_driver_idx').on(t.driverId, t.status)],
 );
 
 // Every signed payment notification, kept as received. Unsigned ones are refused and not stored.
@@ -357,7 +373,7 @@ export const paymentEvents = pgTable('payment_events', {
   id: bigserial({ mode: 'number' }).primaryKey(),
   provider: text().notNull(),
   providerTxnId: text('provider_txn_id').notNull().unique(), // a repeated notification is recognised, not re-applied
-  billRef: text('bill_ref').notNull(),
+  billRef: text('bill_ref').notNull(), // a top-up's ref (TOP...) or a day's (FEE...)
   amount: integer().notNull(),
   outcome: text().notNull(), // paid | unknown_bill | amount_mismatch | not_unpaid
   payload: jsonb().notNull(),

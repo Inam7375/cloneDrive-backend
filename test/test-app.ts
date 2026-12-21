@@ -183,7 +183,7 @@ export const TEST_JPEG = Buffer.concat([
 export async function makeDriver(
   app: INestApplication,
   db: TestDb,
-  opts: { vehicleType?: 'car' | 'bike'; gender?: 'male' | 'female' } = {},
+  opts: { vehicleType?: 'bike' | 'rickshaw' | 'car' | 'premium'; gender?: 'male' | 'female' } = {},
 ) {
   const user = await makeUser(app, db);
   await db.insert(driverApplications).values({

@@ -461,33 +461,40 @@ The request stays open for 10 minutes. A rider can have only one open request.
 
 **Folder:** `src/fees/`
 
-**Purpose:** no commission. Each driver pays a tiered daily fee for each shift day (04:00 to 03:59 Pakistan time).
+**Purpose:** no commission on fares. Each shift day (04:00 to 03:59 Pakistan time) the driver owes **8% of each completed ride, rounded per ride, until the day's cap**; rides after the cap are free. Paid afterwards, in the app; no advance balance.
 
-| Vehicle | Earned ≥ | Fee | Earned ≥ | Fee (cap) |
-|---|---|---|---|---|
-| Car | 1,300 | 180 PKR | 2,500 | 370 PKR |
-| Bike | 550 | 90 PKR | 1,200 | 160 PKR |
+| Vehicle | Rate | Daily cap |
+|---|---|---|
+| Motorbike (`bike`) | 8% | 200 PKR |
+| Rickshaw | 8% | 300 PKR |
+| Small car (`car`) | 8% | 400 PKR |
+| Premium | 8% | 500 PKR |
+
+Rates and caps live in `fee_config`; admins change them for a future day (module 16).
 
 ### Flow
-1. A job at 04:05 bills the previous shift day (one bill per driver per day). Each bill gets a payable bill number for 1Bill, JazzCash or Easypaisa.
-2. Every day a bill stays unpaid, the driver gets one alert, by SMS and push.
-3. A bill unpaid for **7 days** blocks going online, and the job takes blocked drivers offline. Finance can extend that date (module 16).
-4. When the payment partner calls our webhook, the bill is marked paid and the driver is unblocked at once.
+1. A job at 04:05 bills the previous shift day: one bill per driver per day, with our reference (`FEE…`).
+2. Once a day's dues are **2 days old**, the driver gets one alert a day, by SMS and push, until paid.
+3. A day still unpaid when its **5th day** starts (the shift day is day 1) blocks going online, and the job takes blocked drivers offline. Finance can extend that date (module 16).
+4. **Paying:** `POST /driver/fees/top-up` makes one checkout (`TOP…`) for every unpaid day. The app opens `checkoutUrl`. When the payment company confirms on the webhook, those days are marked paid and the driver is unblocked at once. Starting a new top-up cancels the older pending one, so the same days are never paid twice.
+
+The payment company isn't chosen yet: a stand-in gives `https://pay.invalid/checkout/<ref>` and refuses to run in production.
 
 ### Endpoints
 
 | Method | Path | Who | What |
 |---|---|---|---|
-| GET | `/driver/fees` | approved driver | Today's earnings against the tiers, the next step, unpaid bills, `blocked`, `blocksInDays` |
-| POST | `/webhooks/payments` | public, signed | Payment notice: `{ txnId, billRef, amount, paidAt }` |
+| GET | `/driver/fees` | approved driver | `vehicleType`, `percent`, `dailyCap`, `ridesToday`, `earningsToday`, `feeToday`, `capReached`, unpaid days (each with `blocksAt`), `unpaidTotal`, `blocked`, `blocksInDays` |
+| POST | `/driver/fees/top-up` | approved driver (10 per 10 min) | `{ ref, amount, days, checkoutUrl }`. 409 `Nothing to pay` when nothing is owed |
+| POST | `/webhooks/payments` | public, signed | Payment notice: `{ txnId, billRef, amount, paidAt }`; `billRef` is a top-up's `TOP…` (or one day's `FEE…`) |
 
 ### Webhook security
 - **Signature:** HMAC-SHA256 of the raw body, compared in constant time.
-- **Exact match:** the amount and bill must match exactly.
+- **Exact match:** the amount and reference must match exactly. A cancelled checkout that still took money is recorded as `not_unpaid` for finance to refund.
 - **Repeats:** a repeated `txnId` changes nothing.
 - **Record:** every notice is stored.
 
-**Stored:** `fee_config`, `fee_bills` (with `due_extended_to` and waiver), `payment_events` and `fee_alerts`.
+**Stored:** `fee_config`, `fee_bills` (with `due_extended_to` and waiver), `fee_topups`, `payment_events` and `fee_alerts`.
 
 ---
 
@@ -561,9 +568,7 @@ Staff can't act on their own driver account. Every reason is stored in the audit
 **Folder:** `src/admin/` (`settings.ts`, `staff.ts`, `audit.ts`); admins only
 
 ### Fees and fares form (`PUT /admin/settings/fees` and `/admin/settings/fares`)
-- **Fee tiers:** `vehicleType`, `halfThreshold`, `halfFee`, `fullThreshold`, `fullFee`, `effectiveFrom`.
-  - The steps and fees must be in order.
-  - Each fee must be below the earnings that trigger it.
+- **Fee rate:** `vehicleType`, `percent` (1–30), `dailyCap` (PKR, 1–10,000), `effectiveFrom`.
 - **Fare rates:** `vehicleType`, `base`, `perKm`, `perMin`, `minimum`, `effectiveFrom`.
 - **Start date:** `effectiveFrom` must be a **future** shift day, so bills and fares already given never change.
 - **Withdrawing:** an upcoming change can be withdrawn (`DELETE /admin/settings/:kind/:id`) until it starts.

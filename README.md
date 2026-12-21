@@ -93,7 +93,7 @@ Spec 2.1: rider and driver talk without ever seeing each other's number.
 | Ratings (rider rates driver) and trip problem reports (`src/rides`) | done (ops screens to handle reports: dashboard) |
 | Push notifications: FCM to the phone when the app is closed (`src/push`) | done (needs the Firebase project + service account) |
 | Rides: requests, fare offers, matching, trips, live updates (`src/rides`, `src/realtime`) | done |
-| Daily fee: bills, alerts, 7-day block, payment webhook (`src/fees`) | done (payment partner not wired yet) |
+| Daily fee: 8% to a cap, alerts, 5th-day block, in-app top-up, payment webhook (`src/fees`) | done (payment company not wired yet) |
 | Emergency SOS: incidents, live video, recordings, trusted contacts, safety desk (`src/sos`) | done (needs a LiveKit server) |
 | Navigation: routes, fare suggestion, address search, landmarks (`src/navigation`) | done (needs Valhalla + Photon servers) |
 
@@ -142,18 +142,19 @@ Spec 2.1: rider and driver talk without ever seeing each other's number.
 ### Daily fee (`src/fees`)
 
 - Job at 04:05 PKT bills the shift that just ended (04:00 to 04:00), plus the 2 before it if missed. Re-running changes nothing.
-- Earnings = completed trips' agreed fares. Tiers come from the `fee_config` table (car 180 at 1,300 / 370 at 2,500; bike 90 at 550 / 160 at 1,200). No fee, no bill.
-- Each day a bill is unpaid: one SMS + `fees.unpaid` push per driver, with total, bill numbers, days left.
-- A bill unpaid for 7 days blocks going online and taking offers; the job also takes the driver offline. Paying unblocks at once.
+- Fee = 8% of each completed ride (rounded per ride) until the day's cap: bike 200, rickshaw 300, car 400, premium 500 PKR. From the `fee_config` table. No fee, no bill.
+- Once a day's dues are 2 days old: one SMS + `fees.unpaid` push per driver per day, with total and days left.
+- A day unpaid when its 5th day starts blocks going online and taking offers; the job also takes the driver offline. Paying unblocks at once.
 
 | Method | Path | Who | What |
 |---|---|---|---|
-| GET | `/driver/fees` | driver | Today's earnings, fee so far, next tier, unpaid bills, `blocksInDays` |
+| GET | `/driver/fees` | driver | Today's rides, fee so far, cap, `capReached`, unpaid days, `blocksInDays` |
+| POST | `/driver/fees/top-up` | driver | One checkout for every unpaid day: `{ ref, amount, days, checkoutUrl }` |
 | POST | `/webhooks/payments` | payment partner | Signed: `X-Signature` = hex HMAC-SHA256 of raw body. `{ txnId, billRef, amount, paidAt }`. Exact amount only; repeats ignored |
 | GET | `/admin/fee-bills?status=&page=` | ops/admin | Bills by status |
 | POST | `/admin/fee-bills/:id/waive` | ops/admin | `{ reason }`. Audit-logged; never your own bill |
 
-Not wired yet: real bill numbers (dev generator, refused in production) and the partner's real webhook format.
+Not wired yet: the payment company's checkout (stand-in, refused in production) and its real webhook format.
 
 ### Rides API (`src/rides`)
 
@@ -233,7 +234,7 @@ All `@Staff(...)`: dashboard session with the authenticator step. Every action t
 | finance | GET | `/admin/payments?outcome&billRef&page` | Payment notices, newest first; raw payload left out |
 | finance | GET | `/admin/revenue?from&to` | Per shift day and vehicle: bills, billed, paid, waived, unpaid. At most 92 days |
 
-Staff can't suspend, unsuspend, waive or extend for their own driver account. A bill's block date is `created + 7 days`, or `due_extended_to` when finance set one (`isBlocked`, the daily job, alerts and the driver's fee screen all use it).
+Staff can't suspend, unsuspend, waive or extend for their own driver account. A bill's block date is the start of its 5th day, or `due_extended_to` when finance set one (`isBlocked`, the daily job, alerts and the driver's fee screen all use it).
 
 ### Admin API (`src/admin/settings.ts`, `staff.ts`, `audit.ts`)
 
@@ -242,7 +243,7 @@ All `@Staff()` with no role: admins only.
 | Method | Path | What |
 |---|---|---|
 | GET | `/admin/settings` | `{ today, fees, fares }`: every fee-tier and fare-rate row, past and upcoming |
-| PUT | `/admin/settings/fees` | `{ vehicleType, halfThreshold, halfFee, fullThreshold, fullFee, effectiveFrom }`. From a shift day after today (within a year); replaces an upcoming change for the same day. Steps and fees in order, fees below their earnings |
+| PUT | `/admin/settings/fees` | `{ vehicleType, percent, dailyCap, effectiveFrom }`. From a shift day after today (within a year); replaces an upcoming change for the same day |
 | PUT | `/admin/settings/fares` | `{ vehicleType, base, perKm, perMin, minimum, effectiveFrom }`. Same date rule |
 | DELETE | `/admin/settings/:fees\|fares/:id` | Withdraws a change that hasn't started (409 once in force) |
 | GET | `/admin/staff` | Staff: phone, name, role, authenticator set up, invite expiry, last sign-in |

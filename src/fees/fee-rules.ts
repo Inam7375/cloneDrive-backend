@@ -17,14 +17,18 @@ export function addDays(shiftDate: string, days: number): string {
   return new Date(Date.parse(`${shiftDate}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
-export type FeeTiers = { halfThreshold: number; halfFee: number; fullThreshold: number; fullFee: number };
+export type FeeRule = { percent: number; dailyCap: number };
 
-/** No fee below the half threshold, the half fee up to the full threshold, then the capped full fee. */
-export function feeFor(earnings: number, t: FeeTiers): number {
-  if (earnings >= t.fullThreshold) return t.fullFee;
-  if (earnings >= t.halfThreshold) return t.halfFee;
-  return 0;
+/** The owner's rule: a percent of each completed ride (rounded per ride) until the day's cap; nothing more after it. */
+export function feeFor(fares: number[], r: FeeRule): number {
+  return Math.min(r.dailyCap, fares.reduce((sum, fare) => sum + Math.round((fare * r.percent) / 100), 0));
 }
 
-/** A driver is blocked once any bill has stayed unpaid this long. */
-export const BLOCK_AFTER_DAYS = 7;
+/** The daily reminder starts once a day's dues are this many shift days old. */
+export const REMIND_AFTER_DAYS = 2;
+/** A day's dues still unpaid when its 5th day starts (the shift day itself is day 1) block going online. */
+export const BLOCK_ON_DAY = 5;
+
+export function blocksAt(shiftDate: string): Date {
+  return shiftWindow(addDays(shiftDate, BLOCK_ON_DAY - 1)).start;
+}

@@ -108,7 +108,7 @@ const MESSAGES: Record<string, (p: P) => Omit<PushMessage, 'event'> | null> = {
   }),
   'sos.started': () => ({ title: 'Safety alert on your trip', body: 'Open the app now.' }),
   'driver.suspended': () => ({ title: 'Account on hold', body: 'You cannot go online until a safety agent reviews your account.' }),
-  'fees.unpaid': (p) => ({ title: 'Daily fee due', body: `PKR ${String(p.unpaidTotal)} unpaid. Open the app for your bill number.` }),
+  'fees.unpaid': (p) => ({ title: 'Daily fee due', body: `PKR ${String(p.unpaidTotal)} unpaid. Open the app to pay.` }),
   'fees.paid': () => ({ title: 'Fee paid', body: 'Thank you. Your payment was received.' }),
   'driver.approved': () => ({ title: 'You are approved', body: 'You can go online and take rides now.' }),
   'driver.rejected': () => ({ title: 'Registration needs changes', body: 'Open the app to see what to fix.' }),

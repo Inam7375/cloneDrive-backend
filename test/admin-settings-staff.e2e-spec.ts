@@ -27,15 +27,17 @@ describe('Admin: settings, staff, audit log (e2e)', () => {
 
     const before = await http().get('/admin/settings').set(admin.dash).expect(200);
     expect(before.body.today).toBe(today);
-    expect(before.body.fees).toEqual(expect.arrayContaining([expect.objectContaining({ vehicleType: 'car', halfThreshold: 1300, halfFee: 180, fullThreshold: 2500, fullFee: 370 })]));
+    expect(before.body.fees).toEqual(expect.arrayContaining([expect.objectContaining({ vehicleType: 'car', percent: 8, dailyCap: 400 })]));
 
-    const tiers = { vehicleType: 'car', halfThreshold: 1400, halfFee: 190, fullThreshold: 2600, fullFee: 380 };
+    const tiers = { vehicleType: 'car', percent: 8, dailyCap: 450 };
     const put = (body: object) => http().put('/admin/settings/fees').set(admin.dash).send(body);
     await put({ ...tiers, effectiveFrom: today }).expect(400); // today's bills would change mid-shift
-    await put({ ...tiers, fullThreshold: 1000, effectiveFrom: addDays(today, 3) }).expect(400); // steps out of order
-    await put({ ...tiers, halfFee: 1500, effectiveFrom: addDays(today, 3) }).expect(400); // fee above earnings
+    await put({ ...tiers, percent: 0, effectiveFrom: addDays(today, 3) }).expect(400);
+    await put({ ...tiers, percent: 31, effectiveFrom: addDays(today, 3) }).expect(400);
+    await put({ ...tiers, dailyCap: 0, effectiveFrom: addDays(today, 3) }).expect(400);
+    await put({ ...tiers, halfFee: 180, effectiveFrom: addDays(today, 3) }).expect(400); // old fields are refused
     const saved = await put({ ...tiers, effectiveFrom: addDays(today, 3) }).expect(200);
-    await put({ ...tiers, fullFee: 390, effectiveFrom: addDays(today, 3) }).expect(200); // replaces the pending change
+    await put({ ...tiers, dailyCap: 500, effectiveFrom: addDays(today, 3) }).expect(200); // replaces the pending change
     const fares = await http()
       .put('/admin/settings/fares')
       .set(admin.dash)
@@ -44,7 +46,7 @@ describe('Admin: settings, staff, audit log (e2e)', () => {
 
     const after = await http().get('/admin/settings').set(admin.dash).expect(200);
     expect(after.body.fees.filter((f: { effectiveFrom: string }) => f.effectiveFrom === addDays(today, 3))).toEqual([
-      expect.objectContaining({ id: saved.body.id, fullFee: 390 }),
+      expect.objectContaining({ id: saved.body.id, dailyCap: 500 }),
     ]);
 
     const seed = before.body.fees.find((f: { effectiveFrom: string }) => f.effectiveFrom <= today);
@@ -58,7 +60,7 @@ describe('Admin: settings, staff, audit log (e2e)', () => {
         ['settings.fares.withdrawn', `fares:bike:${addDays(today, 1)}`],
       ]),
     );
-    expect(log.find((a) => a.action === 'settings.fees.saved')?.details).toContain('"halfFee":190');
+    expect(log.find((a) => a.action === 'settings.fees.saved')?.details).toContain('"dailyCap":450');
   });
 
   it('staff: admin adds someone; their first sign-in sets up the authenticator; then a normal sign-in works', async () => {
