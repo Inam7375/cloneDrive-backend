@@ -33,7 +33,7 @@ describe('Firebase phone sign-in (e2e)', () => {
     const phone = newPhone();
     const first = await signIn(firebaseIdToken(phone)).expect(200);
     expect(first.body).toMatchObject({ accessToken: expect.any(String), refreshToken: expect.any(String), deviceCheck: 'failed' });
-    await http().get('/me/profile').set('Authorization', `Bearer ${first.body.accessToken}`).expect(200, { phone, name: null, gender: null, photoAt: null });
+    await http().get('/me/profile').set('Authorization', `Bearer ${first.body.accessToken}`).expect(200, { phone, name: null, gender: null, photoAt: null, email: null, hasPassword: false, termsVersion: null, termsAcceptedAt: null, termsAccepted: false, currentTerms: '2026-12' });
     // A second sign-in (new SMS, new token) reaches the same account.
     await signIn(firebaseIdToken(phone, { iat: ago(1) })).expect(200);
     expect(await db.select().from(users).where(eq(users.phone, phone))).toHaveLength(1);

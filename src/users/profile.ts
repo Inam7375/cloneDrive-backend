@@ -1,7 +1,7 @@
 import { Body, ConflictException, Controller, Get, Injectable, Module, Put } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/database.js';
 import { driverApplications, users } from '../db/schema.js';
@@ -16,8 +16,14 @@ export const profileSchema = z.strictObject({
     .trim()
     .regex(/^\p{L}[\p{L}\p{M} .'-]{1,59}$/u, 'must be 2-60 letters'),
   gender: z.enum(['male', 'female']).optional(),
+  // Optional and unverified; null removes it. Never used to sign in.
+  email: z.email().max(254).toLowerCase().nullable().optional(),
 });
 export type Profile = z.infer<typeof profileSchema>;
+
+/** The Terms and Conditions version the app must show and send back ("Updated December 2026"). */
+export const TERMS_VERSION = '2026-12';
+const termsSchema = z.strictObject({ version: z.literal(TERMS_VERSION, `must be the current version, ${TERMS_VERSION}`) });
 
 @Injectable()
 export class ProfileService {
@@ -25,14 +31,23 @@ export class ProfileService {
 
   async get(userId: string) {
     const [me] = await this.db
-      .select({ phone: users.phone, name: users.name, gender: users.gender, photoAt: users.photoAt })
+      .select({
+        phone: users.phone,
+        name: users.name,
+        gender: users.gender,
+        email: users.email,
+        photoAt: users.photoAt,
+        hasPassword: sql<boolean>`${users.passwordHash} is not null`,
+        termsVersion: users.termsVersion,
+        termsAcceptedAt: users.termsAcceptedAt,
+      })
       .from(users)
       .where(eq(users.id, userId));
-    return me;
+    return me && { ...me, termsAccepted: me.termsVersion === TERMS_VERSION, currentTerms: TERMS_VERSION };
   }
 
   /** Name can change any time. Gender only goes from unset to set (spec: needed for women-drivers-only). */
-  async update(userId: string, { name, gender }: Profile) {
+  async update(userId: string, { name, gender, email }: Profile) {
     if (gender) {
       const [app] = await this.db
         .select({ gender: driverApplications.gender })
@@ -47,7 +62,12 @@ export class ProfileService {
         .returning({ id: users.id });
       if (!set.length && (await this.get(userId))?.gender !== gender) throw new ConflictException(GENDER_LOCKED);
     }
-    await this.db.update(users).set({ name }).where(eq(users.id, userId));
+    await this.db.update(users).set({ name, email }).where(eq(users.id, userId));
+    return this.get(userId);
+  }
+
+  async acceptTerms(userId: string) {
+    await this.db.update(users).set({ termsVersion: TERMS_VERSION, termsAcceptedAt: new Date() }).where(eq(users.id, userId));
     return this.get(userId);
   }
 }
@@ -64,6 +84,12 @@ export class ProfileController {
   @Put()
   update(@CurrentUser('id') userId: string, @Body({ schema: profileSchema }) body: Profile) {
     return this.profile.update(userId, body);
+  }
+
+  /** Sign-up's Terms step: records the current version and when. */
+  @Put('terms')
+  terms(@CurrentUser('id') userId: string, @Body({ schema: termsSchema }) _body: z.infer<typeof termsSchema>) {
+    return this.profile.acceptTerms(userId);
   }
 }
 

@@ -1,7 +1,7 @@
 import { createHmac, createSign, generateKeyPairSync, randomBytes, randomInt } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { SessionService, TokenService } from '@nestjs/authentication';
+import { PasswordHasher, SessionService, TokenService } from '@nestjs/authentication';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { PGlite } from '@electric-sql/pglite';
@@ -129,6 +129,8 @@ export async function createTestApp() {
     .useValue(firebaseVerifier('ride-test', firebaseKeys.publicKey))
     .overrideProvider(ThrottlerGuard)
     .useValue({ canActivate: () => true })
+    .overrideProvider(PasswordHasher)
+    .useValue(new PasswordHasher({ logN: 10 })) // cheap hashes in tests; production keeps the default cost
     .compile();
   const app: INestApplication = moduleRef.createNestApplication({
     rawBody: true,

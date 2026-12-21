@@ -71,7 +71,7 @@ export class OtpService {
   }
 
   /** Tokens for a phone number that was just proven (our SMS code or Firebase), creating the account on first use. */
-  async signIn(phone: string, deviceId: string, method: 'otp' | 'firebase', beforeIssue?: () => Promise<void>) {
+  async signIn(phone: string, deviceId: string, method: 'otp' | 'firebase' | 'password', beforeIssue?: () => Promise<void>) {
     const [created] = await this.db.insert(users).values({ phone }).onConflictDoNothing().returning({ id: users.id });
     const user = created ?? (await this.db.select({ id: users.id }).from(users).where(eq(users.phone, phone)))[0];
     return this.tokens.issue(user.id, { claims: { did: deviceId }, method, beforeIssue });

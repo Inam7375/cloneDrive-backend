@@ -45,7 +45,11 @@ Code: `src/users/profile.ts`. Tests: `test/profile.e2e-spec.ts`.
 Returns the signed-in user's own profile.
 
 ```json
-{ "phone": "+923001234567", "name": "Ayesha Khan", "gender": "female", "photoAt": "2026-12-01T10:00:00.000Z" }
+{
+  "phone": "+923001234567", "name": "Ayesha Khan", "gender": "female", "email": null,
+  "photoAt": "2026-12-01T10:00:00.000Z", "hasPassword": true,
+  "termsVersion": "2026-12", "termsAcceptedAt": "2026-12-22T10:00:00.000Z", "termsAccepted": true, "currentTerms": "2026-12"
+}
 ```
 
 | Field | Meaning |
@@ -54,6 +58,9 @@ Returns the signed-in user's own profile.
 | `name` | `null` until they set it. |
 | `gender` | `male`, `female`, or `null` until set. |
 | `photoAt` | When the profile photo was last set, or `null` if there is none. The app uses it to know whether to load the photo, and to refresh its cache. |
+| `email` | Optional, not verified, never used to sign in. |
+| `hasPassword` | `false` until a password is set (`POST /auth/password/set`). |
+| `termsAccepted` | `true` when the accepted version is the current one (`currentTerms`). If `false`, the app shows the Terms step. |
 
 ### `PUT /me/profile`
 
@@ -65,6 +72,11 @@ Returns the signed-in user's own profile.
 |---|---|
 | `name` | Required. 2–60 characters: letters in any script (Urdu names too), spaces, `.`, `'`, `-`. No digits or symbols. Can change any time. |
 | `gender` | Optional. `male` or `female`. **Can be set only once.** It is needed for women-drivers-only rides, so a user cannot flip it later. |
+| `email` | Optional. A valid address up to 254 characters, saved in lower case. `null` removes it; leaving it out keeps it. |
+
+### `PUT /me/profile/terms`
+
+`{ "version": "2026-12" }`: the sign-up Terms step. Only the current version is accepted (400 otherwise). Saves the version and time; returns the profile.
 
 Any other field gives a 400, because the body is strict.
 

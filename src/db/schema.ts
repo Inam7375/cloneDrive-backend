@@ -35,7 +35,19 @@ export const users = pgTable('users', {
   name: text(),
   gender: gender(),
   photoAt: timestamp('photo_at', { withTimezone: true }), // set = a profile photo is stored at users/<id>/photo
+  email: text(), // optional, not verified, never used to sign in
+  passwordHash: text('password_hash'), // scrypt (PasswordHasher); null until set at sign-up or reset
+  termsVersion: text('terms_version'), // the Terms and Conditions version last accepted
+  termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }),
   createdAt: createdAt(),
+});
+
+// Wrong passwords per phone number, for accounts that exist or not (so a lock doesn't reveal which numbers have one).
+export const signInFailures = pgTable('sign_in_failures', {
+  phone: text().primaryKey(),
+  fails: integer().notNull().default(0),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 // car = "Simple Small Car", premium = "Premium AC Car", bike = "Motorbike".

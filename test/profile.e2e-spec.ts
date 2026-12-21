@@ -36,7 +36,7 @@ describe('Profile (e2e)', () => {
     await http().get('/me/profile').expect(401);
     const u = await makeUser(app, t.db);
     const empty = await http().get('/me/profile').set('authorization', u.auth).expect(200);
-    expect(empty.body).toEqual({ phone: expect.stringMatching(/^\+923/), name: null, gender: null, photoAt: null });
+    expect(empty.body).toEqual({ phone: expect.stringMatching(/^\+923/), name: null, gender: null, photoAt: null, email: null, hasPassword: false, termsVersion: null, termsAcceptedAt: null, termsAccepted: false, currentTerms: '2026-12' });
 
     const saved = await put(u.auth, { name: '  عائشہ خان ', gender: 'female' }).expect(200);
     expect(saved.body).toMatchObject({ name: 'عائشہ خان', gender: 'female' });

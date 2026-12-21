@@ -51,6 +51,12 @@ export class FirebaseAuthService {
   ) {}
 
   async signIn(idToken: string, deviceId: string) {
+    const { phone, spend } = await this.prove(idToken);
+    return { phone, pair: await this.otp.signIn(phone, deviceId, 'firebase', spend) };
+  }
+
+  /** Checks a fresh Firebase phone sign-in. `spend` uses the token up; call it inside the action it unlocks. */
+  async prove(idToken: string) {
     if (!this.verifier) throw new ServiceUnavailableException('Firebase sign-in is not set up on this server');
     const invalid = new UnauthorizedException('Invalid or expired sign-in. Request a new code.');
     const claims = await this.verifier.verify(idToken).catch((error: unknown) => {
@@ -72,6 +78,6 @@ export class FirebaseAuthService {
         .returning({ tokenHash: firebaseSignIns.tokenHash });
       if (!fresh) throw invalid; // already exchanged (replay, or the same request twice)
     };
-    return { phone: phone.data, pair: await this.otp.signIn(phone.data, deviceId, 'firebase', spend) };
+    return { phone: phone.data, spend };
   }
 }

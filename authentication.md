@@ -188,6 +188,36 @@ The user is reloaded on every request, so a role change or deletion applies at o
 
 **Not in the app yet:** a "Signed-in devices" screen. `GET /auth/sessions` and `DELETE /auth/sessions/:id` are ready for it.
 
+### 1.5 Phone + password (owner decision, 22 Dec 2026)
+
+The app signs in with **phone + password**. A code (our SMS, or Firebase) is needed only to **set** the password: at sign-up ("Create account") and on "Forgot password". Code: `src/auth/password-auth.service.ts`. Tests: `test/password-auth.e2e-spec.ts`.
+
+```mermaid
+sequenceDiagram
+  participant App
+  participant API
+  Note over App,API: Sign-up or Forgot password
+  App->>API: POST /auth/otp/request {phone, deviceId}
+  API-->>App: 202 (SMS sent) + integrityNonce
+  App->>API: POST /auth/password/set {phone, code, password, deviceId, integrityToken?}
+  API-->>App: accessToken, refreshToken, deviceCheck (every other device signed out)
+  Note over App,API: Every later sign-in
+  App->>API: POST /auth/start {phone, deviceId}
+  API-->>App: integrityNonce
+  App->>API: POST /auth/password {phone, password, deviceId, integrityToken?}
+  API-->>App: accessToken, refreshToken, deviceCheck
+```
+
+| Endpoint | Body | Rules |
+|---|---|---|
+| `POST /auth/start` | `{ phone, deviceId }` | The Play Integrity nonce for this phone and device. Sends nothing. (Same as `/auth/firebase/start`.) |
+| `POST /auth/password/set` | `{ phone, code, password, deviceId, integrityToken? }` or, with Firebase, `{ idToken, password, deviceId, integrityToken? }` | The code works once, on the device that asked for it; a Firebase token once, within 5 minutes. Creates the account on first use. Signs every other device out. Clears a lock. |
+| `POST /auth/password` | `{ phone, password, deviceId, integrityToken? }` | 401 `Wrong phone number or password` for a wrong password **and** an unknown number (same answer, same time: a dummy hash is checked). **5 wrong tries lock that number for 15 minutes** (429), whether or not it has an account. A success clears the count. |
+
+- **Password:** 8–128 characters. Stored only as a scrypt hash (`PasswordHasher`), never logged.
+- **Device check:** the same as code sign-in: never blocks sign-in; riders are warned, drivers are checked again when going online.
+- The code-only sign-in (`/auth/otp/verify`, `/auth/firebase`) still works.
+
 ### 1.4 Integration in the dashboard
 
 None. Staff never use the app's tokens on the dashboard, and a bearer token on a staff route is refused (401). Staff sign in with section 2.
@@ -524,6 +554,9 @@ Errors: `400 Missing documents: ...`, or `409 No draft application to submit`.
 | 2 | POST | `/auth/otp/verify` | public | App: sign-in screen |
 | 2a | POST | `/auth/firebase/start` | public | App: sign-in screen (Firebase) |
 | 2b | POST | `/auth/firebase` | public | App: sign-in screen (Firebase) |
+| 2c | POST | `/auth/start` | public | App: sign-in screen (integrity nonce) |
+| 2d | POST | `/auth/password` | public | App: sign-in screen (phone + password) |
+| 2e | POST | `/auth/password/set` | public | App: Set password (sign-up) and New password (forgot) |
 | 3 | POST | `/auth/token/refresh` | public | App: API client (automatic on 401) |
 | 4 | POST | `/auth/logout` | public | App: sign out |
 | 5 | GET | `/auth/sessions` | app user | Not used yet (planned "Signed-in devices" screen) |

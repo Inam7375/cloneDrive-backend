@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { IntegrityService } from '../integrity/integrity.js';
 import { FirebaseAuthService } from './firebase-auth.service.js';
 import { OtpService } from './otp.service.js';
+import { PasswordAuthService } from './password-auth.service.js';
 import { pkMobile } from './phone.js';
 import { RefreshTokenDbStore } from './refresh-token.store.js';
 
@@ -33,6 +34,13 @@ const verifySchema = z.strictObject({
 });
 // A Firebase ID token is ~1 KB; the cap only stops huge bodies.
 const firebaseSchema = z.strictObject({ idToken: z.string().min(1).max(4096), deviceId, integrityToken });
+const password = z.string().min(8, 'must be at least 8 characters').max(128);
+const passwordSignInSchema = z.strictObject({ phone: pkMobile, password, deviceId, integrityToken });
+// Sign-up and "Forgot password": a fresh code proves the phone, by our SMS or by Firebase.
+const setPasswordSchema = z.union([
+  z.strictObject({ phone: pkMobile, code: z.string().regex(/^\d{6}$/, 'must be 6 digits'), password, deviceId, integrityToken }),
+  z.strictObject({ idToken: z.string().min(1).max(4096), password, deviceId, integrityToken }),
+]);
 const refreshSchema = z.strictObject({
   refreshToken: z.string().min(1).max(512),
 });
@@ -45,6 +53,7 @@ export class AuthController {
   constructor(
     private readonly otp: OtpService,
     private readonly firebase: FirebaseAuthService,
+    private readonly passwords: PasswordAuthService,
     private readonly tokens: TokenService,
     private readonly integrity: IntegrityService,
   ) {}
@@ -53,7 +62,7 @@ export class AuthController {
    * Firebase phone sign-in, step 1 (before the app asks Firebase for the SMS): the Play Integrity nonce for this
    * number and device. Sends nothing, so it can't be used to spend SMS.
    */
-  @Post('firebase/start')
+  @Post(['start', 'firebase/start'])
   @HttpCode(200)
   @Throttle({ default: { limit: 30, ttl: 600_000 } })
   start(@Body({ schema: requestSchema }) body: z.infer<typeof requestSchema>) {
@@ -67,6 +76,27 @@ export class AuthController {
   async firebaseSignIn(@Body({ schema: firebaseSchema }) body: z.infer<typeof firebaseSchema>) {
     const { phone, pair } = await this.firebase.signIn(body.idToken, body.deviceId);
     // Same rule as otp/verify: never blocks sign-in; riders are warned, drivers are checked again when going online.
+    const deviceCheck = await this.integrity.check(`login:${phone}:${body.deviceId}`, body.integrityToken);
+    return { ...pair, deviceCheck };
+  }
+
+  /** Phone + password. 5 wrong tries lock that number for 15 minutes (429). */
+  @Post('password')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 30, ttl: 600_000 } })
+  async passwordSignIn(@Body({ schema: passwordSignInSchema }) body: z.infer<typeof passwordSignInSchema>) {
+    const pair = await this.passwords.signIn(body.phone, body.password, body.deviceId);
+    const deviceCheck = await this.integrity.check(`login:${body.phone}:${body.deviceId}`, body.integrityToken);
+    return { ...pair, deviceCheck };
+  }
+
+  /** Sets the password (sign-up or reset) after a fresh code; signs every other device out and this one in. */
+  @Post('password/set')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 30, ttl: 600_000 } })
+  async setPassword(@Body({ schema: setPasswordSchema }) body: z.infer<typeof setPasswordSchema>) {
+    const proof = 'idToken' in body ? { idToken: body.idToken } : { phone: body.phone, code: body.code };
+    const { phone, pair } = await this.passwords.setPassword(proof, body.password, body.deviceId);
     const deviceCheck = await this.integrity.check(`login:${phone}:${body.deviceId}`, body.integrityToken);
     return { ...pair, deviceCheck };
   }
