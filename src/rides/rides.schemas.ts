@@ -19,6 +19,7 @@ const fare = z.int().min(50).max(50_000); // whole PKR
 export const createRideSchema = z.strictObject({
   vehicleType: z.enum(VEHICLE_TYPES),
   womenOnly: z.boolean().default(false),
+  autoMatch: z.boolean().default(false),
   pickup: place,
   dropoff: place,
   offeredFare: fare,
@@ -38,6 +39,8 @@ export const locationSchema = z.strictObject({
 export type DriverLocation = z.infer<typeof locationSchema>;
 
 export const offerSchema = z.strictObject({ amount: fare });
+export const counterSchema = z.strictObject({ amount: fare });
+export const counterReplySchema = z.strictObject({ accept: z.boolean() });
 export const fareSchema = z.strictObject({ offeredFare: fare });
 
 export const TRIP_ACTIONS = [

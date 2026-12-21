@@ -39,6 +39,8 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash'), // scrypt (PasswordHasher); null until set at sign-up or reset
   termsVersion: text('terms_version'), // the Terms and Conditions version last accepted
   termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }),
+  // "Show your location to drivers": off = drivers browsing requests see the pickup only to ~500 m until matched.
+  showLocationToDrivers: boolean('show_location_to_drivers').notNull().default(true),
   createdAt: createdAt(),
 });
 
@@ -257,6 +259,8 @@ export const rideRequests = pgTable(
     riderId: uuid('rider_id').notNull().references(() => users.id),
     vehicleType: vehicleType('vehicle_type').notNull(),
     womenOnly: boolean('women_only').notNull().default(false),
+    autoMatch: boolean('auto_match').notNull().default(false), // the first driver to accept the rider's fare gets the ride
+    exactPickup: boolean('exact_pickup').notNull().default(true), // the rider's location setting when they asked
     pickupLat: doublePrecision('pickup_lat').notNull(),
     pickupLng: doublePrecision('pickup_lng').notNull(),
     pickupAddress: text('pickup_address').notNull(),
@@ -287,6 +291,9 @@ export const rideOffers = pgTable(
     driverId: uuid('driver_id').notNull().references(() => users.id),
     amount: integer().notNull(), // whole PKR
     status: offerStatus().notNull().default('pending'),
+    // The rider's one counter to this driver's ask, between the rider's fare and the ask.
+    counterAmount: integer('counter_amount'),
+    counterStatus: text('counter_status'), // pending | declined
     createdAt: createdAt(),
   },
   (t) => [unique('ride_offers_one_per_driver').on(t.rideRequestId, t.driverId)],

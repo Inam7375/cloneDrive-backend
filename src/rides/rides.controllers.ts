@@ -16,6 +16,8 @@ import { RidesService } from './rides.service.js';
 import {
   cancelRequestSchema,
   cancelTripSchema,
+  counterReplySchema,
+  counterSchema,
   type CancelTrip,
   createRideSchema,
   fareSchema,
@@ -61,6 +63,18 @@ export class RiderRidesController {
     @Param('offerId', { schema: idSchema }) offerId: string,
   ) {
     return this.rides.acceptOffer(riderId, id, offerId);
+  }
+
+  /** One counter to this driver's ask, between the rider's fare and the ask; the driver accepts or declines. */
+  @Post(':id/offers/:offerId/counter')
+  @HttpCode(200)
+  counter(
+    @CurrentUser('id') riderId: string,
+    @Param('id', { schema: idSchema }) id: string,
+    @Param('offerId', { schema: idSchema }) offerId: string,
+    @Body({ schema: counterSchema }) body: z.infer<typeof counterSchema>,
+  ) {
+    return this.rides.counterOffer(riderId, id, offerId, body.amount);
   }
 
   @Post(':id/offers/:offerId/decline')
@@ -128,6 +142,17 @@ export class DriverRidesController {
     @Body({ schema: offerSchema }) body: z.infer<typeof offerSchema>,
   ) {
     return this.rides.makeOffer(driverId, id, body.amount);
+  }
+
+  /** The driver's answer to the rider's counter: accepting starts the trip at the counter price. */
+  @Post('ride-requests/:id/counter')
+  @HttpCode(200)
+  answerCounter(
+    @CurrentUser('id') driverId: string,
+    @Param('id', { schema: idSchema }) id: string,
+    @Body({ schema: counterReplySchema }) body: z.infer<typeof counterReplySchema>,
+  ) {
+    return this.rides.answerCounter(driverId, id, body.accept);
   }
 }
 

@@ -74,6 +74,10 @@ Returns the signed-in user's own profile.
 | `gender` | Optional. `male` or `female`. **Can be set only once.** It is needed for women-drivers-only rides, so a user cannot flip it later. |
 | `email` | Optional. A valid address up to 254 characters, saved in lower case. `null` removes it; leaving it out keeps it. |
 
+### `PUT /me/profile/location-sharing`
+
+`{ "showToDrivers": false }`: the "Show your location to drivers" setting (`showLocationToDrivers` on the profile, default `true`). Off: on requests made after the change, drivers browsing see the pickup only to ~500 m and no address until the rider accepts one of them.
+
 ### `PUT /me/profile/terms`
 
 `{ "version": "2026-12" }`: the sign-up Terms step. Only the current version is accepted (400 otherwise). Saves the version and time; returns the profile.

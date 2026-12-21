@@ -1,0 +1,183 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "a93b5367-eee7-43ba-beb3-c497f9de6dc5",
+  "prevIds": [
+    "7e584b7d-b56a-4612-b008-63342ae07989"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "ride_offers",
+        "counter_amount"
+      ],
+      "writes": [
+        "s|col|public.ride_offers.counter_amount",
+        "n|col|public.ride_offers.counter_amount",
+        "e|col|public.ride_offers.counter_amount"
+      ],
+      "reads": [
+        "n|tbl|public.ride_offers",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "ride_offers",
+        "counter_status"
+      ],
+      "writes": [
+        "s|col|public.ride_offers.counter_status",
+        "n|col|public.ride_offers.counter_status",
+        "e|col|public.ride_offers.counter_status"
+      ],
+      "reads": [
+        "n|tbl|public.ride_offers",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "ride_requests",
+        "auto_match"
+      ],
+      "writes": [
+        "s|col|public.ride_requests.auto_match",
+        "n|col|public.ride_requests.auto_match",
+        "e|col|public.ride_requests.auto_match"
+      ],
+      "reads": [
+        "n|tbl|public.ride_requests",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "ride_requests",
+        "exact_pickup"
+      ],
+      "writes": [
+        "s|col|public.ride_requests.exact_pickup",
+        "n|col|public.ride_requests.exact_pickup",
+        "e|col|public.ride_requests.exact_pickup"
+      ],
+      "reads": [
+        "n|tbl|public.ride_requests",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "users",
+        "show_location_to_drivers"
+      ],
+      "writes": [
+        "s|col|public.users.show_location_to_drivers",
+        "n|col|public.users.show_location_to_drivers",
+        "e|col|public.users.show_location_to_drivers"
+      ],
+      "reads": [
+        "n|tbl|public.users",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ride_offers",
+        "name": "counter_amount",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ride_offers",
+        "name": "counter_status",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ride_requests",
+        "name": "auto_match",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "ride_requests",
+        "name": "exact_pickup",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "users",
+        "name": "show_location_to_drivers",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

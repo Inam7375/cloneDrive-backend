@@ -23,6 +23,7 @@ export type Profile = z.infer<typeof profileSchema>;
 
 /** The Terms and Conditions version the app must show and send back ("Updated December 2026"). */
 export const TERMS_VERSION = '2026-12';
+const locationSharingSchema = z.strictObject({ showToDrivers: z.boolean() });
 const termsSchema = z.strictObject({ version: z.literal(TERMS_VERSION, `must be the current version, ${TERMS_VERSION}`) });
 
 @Injectable()
@@ -40,6 +41,7 @@ export class ProfileService {
         hasPassword: sql<boolean>`${users.passwordHash} is not null`,
         termsVersion: users.termsVersion,
         termsAcceptedAt: users.termsAcceptedAt,
+        showLocationToDrivers: users.showLocationToDrivers,
       })
       .from(users)
       .where(eq(users.id, userId));
@@ -66,6 +68,11 @@ export class ProfileService {
     return this.get(userId);
   }
 
+  async setLocationSharing(userId: string, on: boolean) {
+    await this.db.update(users).set({ showLocationToDrivers: on }).where(eq(users.id, userId));
+    return this.get(userId);
+  }
+
   async acceptTerms(userId: string) {
     await this.db.update(users).set({ termsVersion: TERMS_VERSION, termsAcceptedAt: new Date() }).where(eq(users.id, userId));
     return this.get(userId);
@@ -84,6 +91,12 @@ export class ProfileController {
   @Put()
   update(@CurrentUser('id') userId: string, @Body({ schema: profileSchema }) body: Profile) {
     return this.profile.update(userId, body);
+  }
+
+  /** "Show your location to drivers". Off applies to ride requests made after the change. */
+  @Put('location-sharing')
+  locationSharing(@CurrentUser('id') userId: string, @Body({ schema: locationSharingSchema }) body: z.infer<typeof locationSharingSchema>) {
+    return this.profile.setLocationSharing(userId, body.showToDrivers);
   }
 
   /** Sign-up's Terms step: records the current version and when. */

@@ -255,6 +255,7 @@ The server returns `accessToken` (15 minutes), `refreshToken` (rotating) and `de
 | `pickup`, `dropoff` | `{ lat, lng, address }`, inside the service area (Islamabad and Rawalpindi) |
 | `offeredFare` | Whole PKR, **70%–150% of our suggested fare** for that route and type (the backend routes it itself; outside: 400 `The fare must be between Rs X and Rs Y for this trip`). Raises and drivers' asks are held to the same range |
 | `womenOnly` | Optional. Only riders whose profile gender is female |
+| `autoMatch` | Optional, default `false`. On: the first driver who accepts the rider's fare gets the ride, without the rider picking |
 
 The request stays open for 10 minutes. A rider can have only one open request.
 
@@ -278,13 +279,15 @@ The request stays open for 10 minutes. A rider can have only one open request.
 | POST | `/rides` | rider | Create a request |
 | GET | `/rides/:id` | the rider | Request and its offers, each with driver card, rating and arrival minutes |
 | POST | `/rides/:id/offers/:offerId/accept` | the rider | Pick a driver: creates the trip |
+| POST | `/rides/:id/offers/:offerId/counter` | the rider | `{ amount }`: **one counter per driver**, strictly between the rider's fare and that driver's ask (and in the 70–150% range). The driver gets `ride.counter`. A new ask from the driver clears it |
 | POST | `/rides/:id/offers/:offerId/decline` | the rider | Hide that driver's offer (they can't see the request again) |
 | PUT | `/rides/:id/fare` | the rider | `{ offeredFare }`: raise only; resets the 10 minutes; drivers are told |
 | POST | `/rides/:id/cancel` | the rider | Cancel the request. Optional `{ reason, note }`: `plans_changed`, `fare_wrong`, `other`; note up to 300 characters |
 | GET | `/driver/integrity-nonce` | driver | Nonce for the go-online device check |
 | PUT | `/driver/location` | driver | Heartbeat, online and offline |
-| GET | `/driver/ride-requests` | driver | Open requests within 5 km for this vehicle type, each with `rider.rating` (stars and cancel rate, no identity) |
-| POST | `/driver/ride-requests/:id/offers` | driver | Offer a price |
+| GET | `/driver/ride-requests` | driver | Open requests within 5 km for this vehicle type, each with `rider: { firstName, rating }` (first name only, stars, cancel rate). If the rider turned **"Show your location to drivers" off**, the pickup is rounded to ~500 m, `distanceKm` to 0.5 km and `pickupAddress` is `null` until they accept a driver; the trip has the exact point |
+| POST | `/driver/ride-requests/:id/offers` | driver | Offer a price. With **auto-match** on and the amount equal to the rider's fare, the trip starts at once: `{ status: 'accepted', tripId }`; both sides get `ride.accepted`; a later driver gets 404/409 |
+| POST | `/driver/ride-requests/:id/counter` | driver | `{ accept }` to the rider's counter. Accept starts the trip at the counter price (rider gets `ride.accepted`); decline keeps the ask (rider gets `ride.counter_declined`) |
 
 **Stored:** `ride_requests`, `ride_offers` and `driver_locations`.
 
