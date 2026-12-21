@@ -446,7 +446,7 @@ Response `200`:
     "submittedAt": null
   },
   "documents": [{ "type": "selfie", "contentType": "image/jpeg", "sizeBytes": 183402, "uploadedAt": "..." }],
-  "missingDocuments": ["cnic_front", "cnic_back", "driving_license", "vehicle_registration", "vehicle_photo", "police_certificate"]
+  "missingDocuments": ["cnic_front", "cnic_back", "driving_license", "vehicle_registration", "vehicle_photo"]
 }
 ```
 
@@ -493,7 +493,7 @@ Errors:
 
 **Request:**
 - Multipart, with a single field `file`.
-- `:type` is one of: `cnic_front`, `cnic_back`, `selfie`, `driving_license`, `vehicle_registration`, `vehicle_photo`, `police_certificate`.
+- `:type` is one of: `cnic_front`, `cnic_back`, `selfie`, `driving_license`, `vehicle_registration`, `vehicle_photo`, `police_certificate`. The police certificate is optional; it never appears in `missingDocuments`.
 - Uploading the same type again replaces the earlier file.
 
 **Response `200`:** `{ "type": "selfie", "contentType": "image/jpeg", "sizeBytes": 183402, "uploadedAt": "..." }`
@@ -518,7 +518,7 @@ Errors: `400 Missing documents: ...`, or `409 No draft application to submit`.
 | GET | `/admin/driver-applications?status=submitted&page=1` | Status: `draft`, `submitted` (default), `approved` or `rejected`. 50 a page | `[{ userId, fullName, vehicleType, gender, status, submittedAt }]`, oldest first |
 | GET | `/admin/driver-applications/:userId` | | Full application with **CNIC in clear**, suspension, `fakeGpsLast30Days { count, lastAt }`, `documents [{ type, contentType, sizeBytes, uploadedAt, url }]`. The `url`s are signed and work for **60 seconds**. **Audit-logged** |
 | POST | `/admin/driver-applications/:userId/approve` | | The application (`approved`). The driver gets a push. Audit-logged |
-| POST | `/admin/driver-applications/:userId/reject` | `{ "reason": "Licence photo is blurry" }` (5–500 characters, shown to the driver) | The application (`rejected`). The driver gets a push. Audit-logged |
+| POST | `/admin/driver-applications/:userId/reject` | `{ "reason": "Licence photo is blurry", "documents": ["driving_license"] }`: reason 5–500 characters, shown to the driver; `documents` optional, each type once. The application shows them as `rejectedDocuments` until resubmitted | The application (`rejected`). The driver gets a push. Audit-logged |
 
 **Errors:** `403` (staff reviewing their own application), `409` (only a `submitted` application can be decided).
 

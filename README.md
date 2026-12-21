@@ -63,7 +63,7 @@ Spec 2.1: rider and driver talk without ever seeing each other's number.
 
 ## Saved places (`src/users/places.ts`)
 
-- `GET /me/places`; `PUT /me/places {places: [{kind: home|work|other, name, address, lat, lng}]}` replaces the list (max 10, one home, one work; order kept).
+- `GET /me/places/recent`: last 5 different pickups/drop-offs from the user's own requests. `GET /me/places`; `PUT /me/places {places: [{kind: home|work|other, name, address, lat, lng}]}` replaces the list (max 10, one home, one work; order kept).
 - Name, address and coordinates are sealed with AES-256-GCM (`FieldCipher`): a home address in a database leak is a stalking risk. Only `kind` is in clear, so the database can enforce one home and one work.
 
 ## Ratings and reports (`src/rides/ratings.service.ts`)

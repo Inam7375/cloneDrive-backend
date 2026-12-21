@@ -115,15 +115,27 @@ describe('Driver registration (e2e)', () => {
 
     await http().post(`/admin/driver-applications/${driver.id}/approve`).set(driver.dash).expect(403);
     await http().post(`/admin/driver-applications/${driver.id}/reject`).set(staff.dash).send({ reason: 'x' }).expect(400);
-    await http()
-      .post(`/admin/driver-applications/${driver.id}/reject`)
-      .set(staff.dash)
-      .send({ reason: 'Licence photo is blurry' })
-      .expect(200);
+    const reject = (body: object) => http().post(`/admin/driver-applications/${driver.id}/reject`).set(staff.dash).send(body);
+    await reject({ reason: 'Licence photo is blurry', documents: ['passport'] }).expect(400);
+    await reject({ reason: 'Licence photo is blurry', documents: ['driving_license', 'driving_license'] }).expect(400);
+    await reject({ reason: 'Licence photo is blurry', documents: ['driving_license'] }).expect(200);
+    const flagged = await http().get('/driver/application').set('authorization', driver.auth).expect(200);
+    expect(flagged.body.application).toMatchObject({ status: 'rejected', rejectedDocuments: ['driving_license'] });
 
     const fixed = await http().put('/driver/application').set('authorization', driver.auth).send(details({ cnic: '1730112345671' })).expect(200);
-    expect(fixed.body).toMatchObject({ status: 'draft', rejectionReason: null });
+    expect(fixed.body).toMatchObject({ status: 'draft', rejectionReason: null, rejectedDocuments: ['driving_license'] }); // flags stay while fixing
     await http().post('/driver/application/submit').set('authorization', driver.auth).expect(200);
+    const resubmitted = await http().get('/driver/application').set('authorization', driver.auth).expect(200);
+    expect(resubmitted.body.application.rejectedDocuments).toBeNull();
+  });
+
+  it('the police character certificate is optional', async () => {
+    const u = await newUser();
+    await http().put('/driver/application').set('authorization', u.auth).send(details({ cnic: '1730199999991' })).expect(200);
+    for (const type of DOCUMENT_TYPES.filter((d) => d !== 'police_certificate'))
+      await http().put(`/driver/application/documents/${type}`).set('authorization', u.auth).attach('file', JPEG, 'x.jpg').expect(200);
+    expect((await http().get('/driver/application').set('authorization', u.auth).expect(200)).body.missingDocuments).toEqual([]);
+    await http().post('/driver/application/submit').set('authorization', u.auth).expect(200);
   });
 
   it('keeps the audit log append-only', async () => {

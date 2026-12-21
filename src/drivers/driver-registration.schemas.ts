@@ -33,6 +33,14 @@ export const listApplicationsSchema = z.strictObject({
   page: z.coerce.number().int().min(1).max(1000).default(1),
 });
 
-export const rejectSchema = z.strictObject({ reason: z.string().trim().min(5).max(500) });
+export const rejectSchema = z.strictObject({
+  reason: z.string().trim().min(5).max(500),
+  // The documents the driver must upload again (the design's "Re-upload required"); optional.
+  documents: z
+    .array(z.enum(DOCUMENT_TYPES))
+    .max(DOCUMENT_TYPES.length)
+    .refine((d) => new Set(d).size === d.length, 'each document only once')
+    .optional(),
+});
 
 export const userIdSchema = z.uuid();

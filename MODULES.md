@@ -175,7 +175,7 @@ The server returns `accessToken` (15 minutes), `refreshToken` (rotating) and `de
 | `recordingConsent` | Must be `true` (camera recording during an SOS) |
 
 **Document upload form** (`PUT /driver/application/documents/:type`, multipart field `file`)
-- **Types:** `cnic_front`, `cnic_back`, `selfie`, `driving_license`, `vehicle_registration`, `vehicle_photo`, `police_certificate`.
+- **Types:** `cnic_front`, `cnic_back`, `selfie`, `driving_license`, `vehicle_registration`, `vehicle_photo`, `police_certificate`. The police certificate is **optional** (the Terms say it isn't needed); the other 6 are required to submit.
 - **Files accepted:** JPEG, PNG or PDF, as detected from the bytes (not the name), up to 5 MB.
 - **Hidden photo data:** location and device data are stripped from photos.
 
@@ -194,7 +194,7 @@ The server returns `accessToken` (15 minutes), `refreshToken` (rotating) and `de
 | GET | `/admin/driver-applications?status&page` | ops | Queue by status, oldest first |
 | GET | `/admin/driver-applications/:userId` | ops | Full application: CNIC in clear, 60-second document links, fake-GPS count. Audit-logged |
 | POST | `/admin/driver-applications/:userId/approve` | ops | Approve (push to the driver) |
-| POST | `/admin/driver-applications/:userId/reject` | ops | Reject with a reason |
+| POST | `/admin/driver-applications/:userId/reject` | ops | Reject with a reason and, optionally, `documents`: the types to upload again. The driver sees them as `rejectedDocuments` until they resubmit |
 
 ### Stored
 - `driver_applications`: details, status, suspension, reviewer.
@@ -236,6 +236,7 @@ The server returns `accessToken` (15 minutes), `refreshToken` (rotating) and `de
 | GET / PUT / DELETE | `/me/profile/photo` | user | Own photo |
 | GET | `/trips/:id/driver-photo` | rider of the trip | The driver's selfie, only while the trip is active |
 | GET / PUT | `/me/places` | user | Saved places |
+| GET | `/me/places/recent` | user | The last 5 different pickups and drop-offs from their own requests, newest first: `[{ address, lat, lng }]` |
 
 **Stored:** `users` (`name`, `gender`, `photo_at`) and `saved_places`.
 

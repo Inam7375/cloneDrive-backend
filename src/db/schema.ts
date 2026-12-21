@@ -91,6 +91,7 @@ export const driverApplications = pgTable(
     suspendedAt: timestamp('suspended_at', { withTimezone: true }),
     suspendedReason: text('suspended_reason'),
     rejectionReason: text('rejection_reason'),
+    rejectedDocuments: documentType('rejected_documents').array(), // which documents to re-upload; cleared on resubmit
     reviewedBy: uuid('reviewed_by').references(() => users.id),
     reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
     submittedAt: timestamp('submitted_at', { withTimezone: true }),
