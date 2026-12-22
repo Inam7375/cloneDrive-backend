@@ -12,6 +12,7 @@ import {
   feeConfig,
   feeTopups,
   paymentEvents,
+  rideRequests,
   trips,
   users,
   type VehicleType,
@@ -51,14 +52,15 @@ export class FeesService {
     const earnings = await this.db
       .select({
         driverId: trips.driverId,
-        vehicleType: driverApplications.vehicleType,
+        // The type each trip was matched under (drivers can switch vehicles between shift days).
+        vehicleType: rideRequests.vehicleType,
         earnings: sql<number>`sum(${trips.agreedFare})`.mapWith(Number),
         fares: sql<number[]>`array_agg(${trips.agreedFare})`,
       })
       .from(trips)
-      .innerJoin(driverApplications, eq(driverApplications.userId, trips.driverId))
+      .innerJoin(rideRequests, eq(rideRequests.id, trips.rideRequestId))
       .where(and(eq(trips.status, 'completed'), gte(trips.endedAt, start), lt(trips.endedAt, end)))
-      .groupBy(trips.driverId, driverApplications.vehicleType);
+      .groupBy(trips.driverId, rideRequests.vehicleType);
 
     let created = 0;
     for (const row of earnings) {

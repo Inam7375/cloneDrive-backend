@@ -11,11 +11,11 @@ import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, asc, count, eq, gt, inArray, isNull, max } from 'drizzle-orm';
 import { FieldCipher } from '../common/field-cipher.js';
 import { isUniqueViolation, type Database } from '../db/database.js';
-import { auditLog, DOCUMENT_TYPES, driverApplications, driverDocuments, fakeGpsFlags, users } from '../db/schema.js';
+import { auditLog, DOCUMENT_TYPES, driverApplications, driverDocuments, fakeGpsFlags, users, vehicleDocuments, vehicles } from '../db/schema.js';
 import { GENDER_MISMATCH } from '../users/profile.js';
 import { detectContentType, DocumentStorage } from './document-storage.js';
 import type { ApplicationDetails } from './driver-registration.schemas.js';
-import { PushService } from '../push/push.js';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 
 type Application = typeof driverApplications.$inferSelect;
 type DocumentType = (typeof DOCUMENT_TYPES)[number];
@@ -32,7 +32,7 @@ export class DriverRegistrationService {
     @InjectDrizzle() private readonly db: Database,
     private readonly cipher: FieldCipher,
     private readonly storage: DocumentStorage,
-    private readonly push: PushService,
+    private readonly realtime: RealtimeGateway,
   ) {}
 
   // ---- Driver side ----
@@ -184,11 +184,39 @@ export class DriverRegistrationService {
         .where(and(eq(driverApplications.userId, userId), eq(driverApplications.status, 'submitted')))
         .returning();
       if (!row) throw new ConflictException('Only a submitted application can be reviewed');
+      if (decision.status === 'approved') await this.addFirstVehicle(tx, row);
       await this.audit(tx, reviewer, `driver_application.${decision.status}`, userId);
       return this.publicView(row);
     });
-    void this.push.event([userId], `driver.${decision.status}`, {});
+    this.realtime.notify([userId], `driver.${decision.status}`, { status: decision.status, rejectionReason: decision.rejectionReason });
     return view;
+  }
+
+  /** The application's vehicle becomes the driver's first, active vehicle (GET /driver/vehicles), with its documents. */
+  private async addFirstVehicle(tx: Pick<Database, 'insert' | 'update' | 'select'>, a: Application) {
+    const [vehicle] = await tx
+      .insert(vehicles)
+      .values({
+        driverId: a.userId,
+        status: 'approved',
+        vehicleType: a.vehicleType,
+        plate: a.vehiclePlate,
+        make: a.vehicleMake,
+        model: a.vehicleModel,
+        color: a.vehicleColor,
+        year: a.vehicleYear,
+        reviewedBy: a.reviewedBy,
+        reviewedAt: a.reviewedAt,
+        submittedAt: a.submittedAt,
+      })
+      .returning({ id: vehicles.id });
+    const docs = await tx
+      .select()
+      .from(driverDocuments)
+      .where(and(eq(driverDocuments.userId, a.userId), inArray(driverDocuments.type, ['vehicle_registration', 'vehicle_photo'])));
+    if (docs.length)
+      await tx.insert(vehicleDocuments).values(docs.map(({ userId: _u, ...d }) => ({ ...d, vehicleId: vehicle.id })));
+    await tx.update(driverApplications).set({ activeVehicleId: vehicle.id }).where(eq(driverApplications.userId, a.userId));
   }
 
   private audit(db: Pick<Database, 'insert'>, reviewer: Reviewer, action: string, userId: string) {

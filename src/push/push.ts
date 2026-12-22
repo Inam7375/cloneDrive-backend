@@ -112,6 +112,10 @@ const MESSAGES: Record<string, (p: P) => Omit<PushMessage, 'event'> | null> = {
   'fees.paid': () => ({ title: 'Fee paid', body: 'Thank you. Your payment was received.' }),
   'driver.approved': () => ({ title: 'You are approved', body: 'You can go online and take rides now.' }),
   'driver.rejected': () => ({ title: 'Registration needs changes', body: 'Open the app to see what to fix.' }),
+  'driver.vehicle': (p) =>
+    p.status === 'approved'
+      ? { title: 'Vehicle approved', body: 'You can pick it in My vehicles before going online.' }
+      : { title: 'Vehicle needs changes', body: 'Open My vehicles to see what to fix.' },
   'ride.counter': (p) => ({ title: 'Counter offer', body: `A rider offers PKR ${String(p.amount)}. Accept or decline.`, ttlSeconds: 60 }),
   'ride.counter_declined': () => ({ title: 'Counter declined', body: 'The driver kept their price. You can still accept it.', ttlSeconds: 60 }),
   'support.reply': () => ({ title: 'Support replied', body: 'Open the app to read the reply.' }), // the text stays off the lock screen

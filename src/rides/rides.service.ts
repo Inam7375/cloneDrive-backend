@@ -29,13 +29,15 @@ import {
   driverLocations,
   fakeGpsFlags,
   rideOffers,
+  rideRequestIgnores,
   rideRequests,
   trips,
   users,
 } from '../db/schema.js';
+import { shiftDateOf, shiftWindow } from '../fees/fee-rules.js';
 import { FeesService } from '../fees/fees.service.js';
 import { IntegrityService } from '../integrity/integrity.js';
-import { fareRange } from '../navigation/fare-rules.js';
+import { fareOptions, fareRange } from '../navigation/fare-rules.js';
 import { NavigationService } from '../navigation/navigation.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { arrivalMinutes, distanceKm, kmBetween, within } from './geo.js';
@@ -101,13 +103,37 @@ export class RidesService {
         throw new ServiceUnavailableException(
           'Could not check this phone right now. Try again in a minute.',
         );
+      // Starting a shift locks the vehicle until 04:00 (PUT /driver/active-vehicle refuses until then).
+      await this.db
+        .update(driverApplications)
+        .set({ vehicleLockedUntil: shiftWindow(shiftDateOf(new Date())).end })
+        .where(eq(driverApplications.userId, driverId));
     }
     const values = { lat, lng, online, updatedAt: new Date() };
     await this.db
       .insert(driverLocations)
       .values({ driverId, ...values })
       .onConflictDoUpdate({ target: driverLocations.driverId, set: values });
+    // The rider of the driver's active trip follows the car live (the same point GET /trips/current returns).
+    if (online) {
+      const [trip] = await this.db
+        .select({ id: trips.id, riderId: trips.riderId })
+        .from(trips)
+        .where(and(eq(trips.driverId, driverId), inArray(trips.status, ACTIVE_TRIP)));
+      if (trip) this.realtime.notify([trip.riderId], 'trip.location', { tripId: trip.id, lat, lng, at: values.updatedAt });
+    }
     return { online };
+  }
+
+  /** "Ignore": this driver stops seeing the request; it stays open for the others. */
+  async ignoreRequest(driverId: string, requestId: string) {
+    const driver = await this.onlineDriver(driverId);
+    const [request] = await this.db
+      .select({ id: rideRequests.id })
+      .from(rideRequests)
+      .where(and(eq(rideRequests.id, requestId), this.visibleTo(driver)));
+    if (!request) throw new NotFoundException('Ride request not found or no longer open');
+    await this.db.insert(rideRequestIgnores).values({ rideRequestId: requestId, driverId }).onConflictDoNothing();
   }
 
   async nearbyRequests(driverId: string) {
@@ -259,6 +285,16 @@ export class RidesService {
     return view;
   }
 
+  /** The rider's open request after an app restart or reinstall; 404 when there is none. */
+  async currentRequest(riderId: string) {
+    const [open] = await this.db
+      .select({ id: rideRequests.id })
+      .from(rideRequests)
+      .where(and(eq(rideRequests.riderId, riderId), eq(rideRequests.status, 'open'), gt(rideRequests.expiresAt, new Date())));
+    if (!open) throw new NotFoundException('No open ride request');
+    return this.getRequest(riderId, open.id);
+  }
+
   /** The rider's own request with the pending offers. Someone else's request is simply not found. */
   async getRequest(riderId: string, requestId: string) {
     const [request] = await this.db
@@ -298,6 +334,10 @@ export class RidesService {
     const ratings = await this.ratings.of(offers.map((o) => o.driver.userId));
     return {
       ...requestView(request),
+      // The band for "Raise fare" while searching (null for requests made before the 70-150% rule).
+      ...(request.suggestedFare === null
+        ? { minFare: null, maxFare: null, fareOptions: null }
+        : { ...fareRange(request.suggestedFare), fareOptions: fareOptions(request.suggestedFare) }),
       offers: offers.map(({ driver, at, ...o }) => ({
         ...o,
         arrivalMinutes: at
@@ -669,6 +709,13 @@ export class RidesService {
         ? undefined
         : eq(rideRequests.womenOnly, false),
       ne(rideRequests.riderId, driver.userId),
+      // A driver who tapped "Ignore" doesn't see it again.
+      notExists(
+        this.db
+          .select({ id: rideRequestIgnores.driverId })
+          .from(rideRequestIgnores)
+          .where(and(eq(rideRequestIgnores.rideRequestId, rideRequests.id), eq(rideRequestIgnores.driverId, driver.userId))),
+      ),
       // A rider who declined this driver doesn't want them: hide the request from them.
       notExists(
         this.db

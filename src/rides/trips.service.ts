@@ -17,6 +17,7 @@ import {
   tripRatings,
   tripReports,
   trips,
+  users,
 } from '../db/schema.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import type { CancelTrip, HistoryQuery, TRIP_ACTIONS } from './rides.schemas.js';
@@ -106,6 +107,7 @@ export class TripsService {
         request: rideRequests,
         driver: driverApplications,
         location: driverLocations,
+        riderName: users.name,
       })
       .from(trips)
       .innerJoin(rideRequests, eq(rideRequests.id, trips.rideRequestId))
@@ -114,6 +116,7 @@ export class TripsService {
         eq(driverApplications.userId, trips.driverId),
       )
       .leftJoin(driverLocations, eq(driverLocations.driverId, trips.driverId))
+      .innerJoin(users, eq(users.id, trips.riderId))
       .where(
         and(
           or(eq(trips.riderId, userId), eq(trips.driverId, userId)),
@@ -121,7 +124,7 @@ export class TripsService {
         ),
       );
     if (!row) return null;
-    const { trip, request, driver, location } = row;
+    const { trip, request, driver, location, riderName } = row;
     const isRider = trip.riderId === userId;
     return {
       ...trip,
@@ -138,7 +141,9 @@ export class TripsService {
       },
       driver: driverCard(driver, (await this.ratings.of([trip.driverId])).get(trip.driverId)),
       // The driver sees the rider's stars and cancel rate, not who rated.
-      rider: isRider ? undefined : { rating: (await this.ratings.ofRiders([trip.riderId])).get(trip.riderId) },
+      rider: isRider
+        ? undefined
+        : { firstName: riderName?.split(' ')[0] ?? null, rating: (await this.ratings.ofRiders([trip.riderId])).get(trip.riderId) },
       driverLocation:
         isRider && location
           ? {

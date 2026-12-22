@@ -196,6 +196,20 @@ The server returns `accessToken` (15 minutes), `refreshToken` (rotating) and `de
 | POST | `/admin/driver-applications/:userId/approve` | ops | Approve (push to the driver) |
 | POST | `/admin/driver-applications/:userId/reject` | ops | Reject with a reason and, optionally, `documents`: the types to upload again. The driver sees them as `rejectedDocuments` until they resubmit |
 
+**Vehicles (up to 4 per driver).** Approval turns the application's vehicle into the first, active vehicle. Extra ones are reviewed one by one. Going online locks the active vehicle until 04:00, so a shift day has one vehicle type and one fee cap. The chosen vehicle's details are copied into the application's vehicle columns, which matching, fees and driver cards read.
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| GET | `/driver/vehicles` | driver | `{ max, activeVehicleId, lockedUntil, vehicles[] }` with documents and `selected` |
+| POST | `/driver/vehicles` | approved driver | Add a `draft` vehicle (409 at 4, or a repeated plate) |
+| PUT | `/driver/vehicles/:id` | driver | Edit while `draft`/`rejected` |
+| PUT | `/driver/vehicles/:id/documents/:type` | driver | `vehicle_registration` or `vehicle_photo`, 5 MB |
+| POST | `/driver/vehicles/:id/submit` | driver | To `pending`; staff get `vehicle.submitted` |
+| PUT | `/driver/active-vehicle` | driver | `{ vehicleId }`: an approved one, while offline and unlocked |
+| GET | `/admin/vehicles?status&page` | ops | Review queue |
+| GET | `/admin/vehicles/:id` | ops | Details with 60-second document links. Audit-logged |
+| POST | `/admin/vehicles/:id/approve`, `/reject` | ops | Decide; the driver gets `driver.vehicle`. Audit-logged |
+
 ### Stored
 - `driver_applications`: details, status, suspension, reviewer.
 - `driver_documents`: R2 key, type, size.
@@ -236,6 +250,7 @@ The server returns `accessToken` (15 minutes), `refreshToken` (rotating) and `de
 | GET / PUT / DELETE | `/me/profile/photo` | user | Own photo |
 | GET | `/trips/:id/driver-photo` | rider of the trip | The driver's selfie, only while the trip is active |
 | GET / PUT | `/me/places` | user | Saved places |
+| GET | `/me/rating` | user | Own reputation: `{ asRider, asDriver }` (average, count, cancel %) |
 | GET | `/me/places/recent` | user | The last 5 different pickups and drop-offs from their own requests, newest first: `[{ address, lat, lng }]` |
 
 **Stored:** `users` (`name`, `gender`, `photo_at`) and `saved_places`.
@@ -288,6 +303,8 @@ The request stays open for 10 minutes. A rider can have only one open request.
 | PUT | `/driver/location` | driver | Heartbeat, online and offline |
 | GET | `/driver/ride-requests` | driver | Open requests within 5 km for this vehicle type, each with `rider: { firstName, rating }` (first name only, stars, cancel rate). If the rider turned **"Show your location to drivers" off**, the pickup is rounded to ~500 m, `distanceKm` to 0.5 km and `pickupAddress` is `null` until they accept a driver; the trip has the exact point |
 | POST | `/driver/ride-requests/:id/offers` | driver | Offer a price. With **auto-match** on and the amount equal to the rider's fare, the trip starts at once: `{ status: 'accepted', tripId }`; both sides get `ride.accepted`; a later driver gets 404/409 |
+| POST | `/driver/ride-requests/:id/ignore` | driver | 204. That driver stops seeing the request; it stays open for others |
+| GET | `/rides/current` | rider | The open request with offers and fare band, after a restart; 404 if none |
 | POST | `/driver/ride-requests/:id/counter` | driver | `{ accept }` to the rider's counter. Accept starts the trip at the counter price (rider gets `ride.accepted`); decline keeps the ask (rider gets `ride.counter_declined`) |
 
 **Stored:** `ride_requests`, `ride_offers` and `driver_locations`.
