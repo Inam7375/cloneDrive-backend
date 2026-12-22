@@ -88,6 +88,10 @@ export const driverApplications = pgTable(
     vehicleYear: integer('vehicle_year').notNull(),
     recordingConsentAt: timestamp('recording_consent_at', { withTimezone: true }).notNull(),
     // Set while suspended pending review (an SOS stream stopped, or an SOS outcome); a suspended driver can't go online.
+    // The approved vehicle the driver drives now; its details are copied into the vehicle columns above.
+    activeVehicleId: uuid('active_vehicle_id'),
+    // Going online locks the vehicle until the shift day ends (04:00): one vehicle type, one fee cap per day.
+    vehicleLockedUntil: timestamp('vehicle_locked_until', { withTimezone: true }),
     suspendedAt: timestamp('suspended_at', { withTimezone: true }),
     suspendedReason: text('suspended_reason'),
     rejectionReason: text('rejection_reason'),
@@ -99,6 +103,47 @@ export const driverApplications = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('driver_applications_status_idx').on(t.status, t.submittedAt)],
+);
+
+/** A driver's vehicles, up to MAX_VEHICLES. The first comes from the approved application; extra ones are reviewed alone. */
+export const VEHICLE_STATUSES = ['draft', 'pending', 'approved', 'rejected'] as const;
+export const vehicleStatus = pgEnum('vehicle_status', VEHICLE_STATUSES);
+export const VEHICLE_DOCUMENT_TYPES = ['vehicle_registration', 'vehicle_photo'] as const;
+
+export const vehicles = pgTable(
+  'vehicles',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    driverId: uuid('driver_id').notNull().references(() => users.id),
+    status: vehicleStatus().notNull().default('draft'),
+    vehicleType: vehicleType('vehicle_type').notNull(),
+    plate: text().notNull(),
+    make: text().notNull(),
+    model: text().notNull(),
+    color: text().notNull(),
+    year: integer().notNull(),
+    rejectionReason: text('rejection_reason'),
+    rejectedDocuments: documentType('rejected_documents').array(),
+    reviewedBy: uuid('reviewed_by').references(() => users.id),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('vehicles_driver_plate').on(t.driverId, t.plate), index('vehicles_status_idx').on(t.status, t.submittedAt)],
+);
+
+export const vehicleDocuments = pgTable(
+  'vehicle_documents',
+  {
+    vehicleId: uuid('vehicle_id').notNull().references(() => vehicles.id),
+    type: documentType().notNull(),
+    storageKey: text('storage_key').notNull(),
+    contentType: text('content_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    uploadedAt: timestamp('uploaded_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.vehicleId, t.type] })],
 );
 
 export const driverDocuments = pgTable(
@@ -298,6 +343,17 @@ export const rideOffers = pgTable(
     createdAt: createdAt(),
   },
   (t) => [unique('ride_offers_one_per_driver').on(t.rideRequestId, t.driverId)],
+);
+
+/** "Ignore" on a ride request: that driver stops seeing it; the request stays open for the others. */
+export const rideRequestIgnores = pgTable(
+  'ride_request_ignores',
+  {
+    rideRequestId: uuid('ride_request_id').notNull().references(() => rideRequests.id),
+    driverId: uuid('driver_id').notNull().references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.rideRequestId, t.driverId] })],
 );
 
 export const TRIP_STATUSES = ['driver_assigned', 'driver_arrived', 'in_progress', 'completed', 'cancelled'] as const;

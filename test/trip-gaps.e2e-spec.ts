@@ -133,7 +133,7 @@ describe('Cancel reasons, no-show, pressured cancels, rider ratings, "I\'m safe"
 
     await trip(rider.id, driver.id, 'in_progress');
     const res = await http().get('/trips/current').set('authorization', driver.auth).expect(200);
-    expect(res.body.trip.rider).toEqual({ rating: { average: 4.5, count: 2, cancelRate: 0 } });
+    expect(res.body.trip.rider).toEqual({ firstName: null, rating: { average: 4.5, count: 2, cancelRate: 0 } });
     expect(res.body.trip.driver.rating).toMatchObject({ average: 3, count: 1 });
   });
 

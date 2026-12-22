@@ -48,6 +48,12 @@ export class RiderRidesController {
     return this.rides.createRequest(riderId, body);
   }
 
+  /** The open request after an app restart; 404 when there is none. Declared before :id. */
+  @Get('current')
+  current(@CurrentUser('id') riderId: string) {
+    return this.rides.currentRequest(riderId);
+  }
+
   @Get(':id')
   get(
     @CurrentUser('id') riderId: string,
@@ -152,6 +158,12 @@ export class DriverRidesController {
     return this.rides.makeOffer(driverId, id, body.amount);
   }
 
+  @Post('ride-requests/:id/ignore')
+  @HttpCode(204)
+  ignore(@CurrentUser('id') driverId: string, @Param('id', { schema: idSchema }) id: string) {
+    return this.rides.ignoreRequest(driverId, id);
+  }
+
   /** The driver's answer to the rider's counter: accepting starts the trip at the counter price. */
   @Post('ride-requests/:id/counter')
   @HttpCode(200)
@@ -161,6 +173,18 @@ export class DriverRidesController {
     @Body({ schema: counterReplySchema }) body: z.infer<typeof counterReplySchema>,
   ) {
     return this.rides.answerCounter(driverId, id, body.accept);
+  }
+}
+
+/** The caller's own reputation: as a rider (Behaviour Score, cancel %) and, for drivers, as a driver. */
+@Controller('me/rating')
+export class MyRatingController {
+  constructor(private readonly ratings: RatingsService) {}
+
+  @Get()
+  async mine(@CurrentUser('id') userId: string) {
+    const [asRider, asDriver] = await Promise.all([this.ratings.ofRiders([userId]), this.ratings.of([userId])]);
+    return { asRider: asRider.get(userId), asDriver: asDriver.get(userId) };
   }
 }
 

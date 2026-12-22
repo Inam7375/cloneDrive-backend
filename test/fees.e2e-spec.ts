@@ -3,6 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import request from 'supertest';
 import {
+  driverApplications,
   auditLog,
   driverLocations,
   feeBills,
@@ -36,11 +37,13 @@ describe('Daily fees (e2e)', () => {
     endedAt: Date,
   ) => {
     const rider = await makeUser(app, db);
+    // A trip is matched under the driver's vehicle type; billing uses that type.
+    const [driver] = await db.select({ vehicleType: driverApplications.vehicleType }).from(driverApplications).where(eq(driverApplications.userId, driverId));
     const [req] = await db
       .insert(rideRequests)
       .values({
         riderId: rider.id,
-        vehicleType: 'car',
+        vehicleType: driver?.vehicleType ?? 'car',
         pickupLat: 33.72,
         pickupLng: 73.05,
         pickupAddress: 'A',
