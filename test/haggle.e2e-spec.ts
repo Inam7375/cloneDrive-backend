@@ -74,7 +74,7 @@ describe('Haggling: decline, raise fare, arrival time (e2e)', () => {
     await offer(declined.auth, id, 500).expect(404);
   });
 
-  it('raise fare: up only, open requests only, nearby drivers see it live', async () => {
+  it('change fare: up or down within the range, open requests only, nearby drivers see it live', async () => {
     const notify = vi.spyOn(app.get(RealtimeGateway), 'notify');
     const rider = await makeUser(app, t.db);
     const d = await driverAt(NEAR);
@@ -82,10 +82,8 @@ describe('Haggling: decline, raise fare, arrival time (e2e)', () => {
     const raise = (auth: string, offeredFare: unknown) =>
       http().put(`/rides/${id}/fare`).set('authorization', auth).send({ offeredFare });
 
-    await raise(rider.auth, 390).expect(409); // down: refused
     await raise(rider.auth, 350).expect(400); // below 70% of the suggested 540
     await raise(rider.auth, 820).expect(400); // above 150%
-    await raise(rider.auth, 400).expect(409); // same: refused
     await raise(rider.auth, 'lots').expect(400);
     await raise((await makeUser(app, t.db)).auth, 900).expect(409); // someone else's request
     const { body } = await raise(rider.auth, 480).expect(200);
@@ -93,6 +91,7 @@ describe('Haggling: decline, raise fare, arrival time (e2e)', () => {
     expect(body).not.toHaveProperty('riderId');
     expect(notify).toHaveBeenCalledWith(expect.arrayContaining([d.id]), 'ride.updated', expect.objectContaining({ offeredFare: 480 }));
     expect((await feed(d.auth)).find((r) => r.id === id)?.offeredFare).toBe(480);
+    expect((await raise(rider.auth, 475).expect(200)).body).toMatchObject({ offeredFare: 475 }); // -5: lowering is allowed
 
     await http().post(`/rides/${id}/cancel`).set('authorization', rider.auth).expect(200);
     await raise(rider.auth, 600).expect(409); // not open any more

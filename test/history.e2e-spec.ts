@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
 import request from 'supertest';
-import { rideRequests, trips } from '../src/db/schema.js';
+import { rideRequests, trips, users } from '../src/db/schema.js';
 import { createTestApp, makeDriver, makeUser } from './test-app.js';
 
 const DAY = 86_400_000;
@@ -104,8 +105,9 @@ describe('Trip history (e2e)', () => {
     expect(f.driver).not.toHaveProperty('phone');
   });
 
-  it('driver: trips driven, with no rider identity and never the rider\'s stars', async () => {
+  it('driver: trips driven, with the passenger\'s first name and overall stars, never the rider\'s stars for them', async () => {
     const rider = await makeUser(app, t.db);
+    await t.db.update(users).set({ name: 'Sara Khan' }).where(eq(users.id, rider.id));
     const driver = await makeDriver(app, t.db);
     const id = await trip(rider.id, driver.id);
     await http().post(`/trips/${id}/rating`).set('authorization', rider.auth).send({ stars: 1 }).expect(200);
@@ -114,12 +116,26 @@ describe('Trip history (e2e)', () => {
     expect(body.trips).toHaveLength(1);
     const [d] = body.trips;
     expect(d).toMatchObject({ id, role: 'driver', status: 'completed', reported: false, myRating: null, canRate: true });
+    expect(d.passenger).toEqual({ firstName: 'Sara', rating: { average: null, count: 0, cancelRate: 0 } });
     for (const hidden of ['driver', 'riderId', 'rider']) expect(d).not.toHaveProperty(hidden);
-    expect(JSON.stringify(d)).not.toContain(rider.id);
+    for (const secret of [rider.id, rider.phone, 'Khan']) expect(JSON.stringify(d)).not.toContain(secret);
     // myRating is the stars the driver gave the rider, never the rider's 1 star.
     await http().post(`/trips/${id}/rating`).set('authorization', driver.auth).send({ stars: 4 }).expect(200);
     expect((await history(driver.auth, 'as=driver').expect(200)).body.trips[0]).toMatchObject({ myRating: 4, canRate: false });
     expect((await history(rider.auth, 'as=driver').expect(200)).body.trips).toEqual([]); // drove nothing
+  });
+
+  it('GET /trips/:id: one trip for its rider or driver, same privacy as history', async () => {
+    const rider = await makeUser(app, t.db);
+    await t.db.update(users).set({ name: 'Sara Khan' }).where(eq(users.id, rider.id));
+    const driver = await makeDriver(app, t.db);
+    const id = await trip(rider.id, driver.id);
+    const asRider = (await http().get(`/trips/${id}`).set('authorization', rider.auth).expect(200)).body;
+    expect(asRider).toMatchObject({ id, role: 'rider', driver: { firstName: 'Bilal' }, pickup: { lat: 33.72, lng: 73.05 } });
+    const asDriver = (await http().get(`/trips/${id}`).set('authorization', driver.auth).expect(200)).body;
+    expect(asDriver).toMatchObject({ id, role: 'driver', passenger: { firstName: 'Sara' } });
+    expect(JSON.stringify(asDriver)).not.toContain('Khan');
+    await http().get(`/trips/${id}`).set('authorization', (await makeUser(app, t.db)).auth).expect(404);
   });
 
   it('pages 20 at a time', async () => {

@@ -297,7 +297,7 @@ The request stays open for 10 minutes. A rider can have only one open request.
 | POST | `/rides/:id/offers/:offerId/accept` | the rider | Pick a driver: creates the trip |
 | POST | `/rides/:id/offers/:offerId/counter` | the rider | `{ amount }`: **one counter per driver**, strictly between the rider's fare and that driver's ask (and in the 70–150% range). The driver gets `ride.counter`. A new ask from the driver clears it |
 | POST | `/rides/:id/offers/:offerId/decline` | the rider | Hide that driver's offer (they can't see the request again) |
-| PUT | `/rides/:id/fare` | the rider | `{ offeredFare }`: raise only; resets the 10 minutes; drivers are told |
+| PUT | `/rides/:id/fare` | the rider | `{ offeredFare }`: any amount in the 70%–150% range, up or down (the app's −5/+5 stepper); resets the 10 minutes; drivers are told |
 | POST | `/rides/:id/cancel` | the rider | Cancel the request. Optional `{ reason, note }`: `plans_changed`, `fare_wrong`, `other`; note up to 300 characters |
 | GET | `/driver/integrity-nonce` | driver | Nonce for the go-online device check |
 | PUT | `/driver/location` | driver | Heartbeat, online and offline |
@@ -338,7 +338,8 @@ The request stays open for 10 minutes. A rider can have only one open request.
 | Method | Path | Who | What |
 |---|---|---|---|
 | GET | `/trips/current` | rider or driver | The active trip: pickup, drop-off, driver card, and the driver's live position (rider only). The driver also gets `rider.rating` |
-| GET | `/trips/history?as=rider\|driver&page` | user | Past trips, 20 a page, with `cancelReason`, `myRating` (the stars this user gave) and `canRate`. A driver sees no rider identity and never the rider's stars |
+| GET | `/trips/history?as=rider\|driver&page` | user | Past trips, 20 a page, with `cancelReason`, `myRating` (the stars this user gave) and `canRate`. A driver sees the passenger's first name and overall stars (`passenger`), never the rider's stars for this trip |
+| GET | `/trips/:id` | user | One trip the caller rode or drove, any status, same item and privacy as history; 404 for anyone else |
 | POST | `/trips/:id/cancel` | either | Cancel before the ride starts. Optional `{ reason, note }`. Rider reasons: `plans_changed`, `wrong_pickup`, `long_wait`, `other`. Driver reasons: `vehicle_problem`, `cant_do_ride`, `other`. Another side's reason gets 400. The `trip.updated` event carries `cancelledBy` (`rider`/`driver`) and `cancelReason`, so the other app can ask "Were you pressured to cancel?" |
 | POST | `/trips/:id/:action` | see above | Move the trip along |
 

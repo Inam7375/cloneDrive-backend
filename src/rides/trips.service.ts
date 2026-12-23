@@ -157,25 +157,12 @@ export class TripsService {
 
   /**
    * Past trips (completed or cancelled), newest first, 20 a page. A rider sees the driver and their own rating; a
-   * driver sees no rider identity and no per-trip stars (so a low rating can't be traced back to the rider).
+   * driver sees the passenger's first name and overall stars, never per-trip stars (so a low rating can't be traced
+   * back to the rider).
    */
   async history(userId: string, { as, page }: HistoryQuery) {
     const PAGE = 20;
-    const rows = await this.db
-      .select({
-        trip: trips,
-        request: rideRequests,
-        driver: driverApplications,
-        stars: tripRatings.stars,
-        riderStars: riderRatings.stars,
-        reportId: tripReports.id,
-      })
-      .from(trips)
-      .innerJoin(rideRequests, eq(rideRequests.id, trips.rideRequestId))
-      .innerJoin(driverApplications, eq(driverApplications.userId, trips.driverId))
-      .leftJoin(tripRatings, eq(tripRatings.tripId, trips.id))
-      .leftJoin(riderRatings, eq(riderRatings.tripId, trips.id))
-      .leftJoin(tripReports, and(eq(tripReports.tripId, trips.id), eq(tripReports.reporterId, userId)))
+    const rows = await this.tripRows(userId)
       .where(
         and(
           eq(as === 'rider' ? trips.riderId : trips.driverId, userId),
@@ -185,10 +172,43 @@ export class TripsService {
       .orderBy(desc(trips.createdAt), desc(trips.id))
       .limit(PAGE + 1)
       .offset((page - 1) * PAGE);
+    return { hasMore: rows.length > PAGE, trips: await this.tripViews(userId, rows.slice(0, PAGE)) };
+  }
+
+  /** One trip the caller rode or drove, any status, with the same privacy as history (Trip details screen). */
+  async one(userId: string, tripId: string) {
+    const rows = await this.tripRows(userId).where(and(eq(trips.id, tripId), or(eq(trips.riderId, userId), eq(trips.driverId, userId))));
+    if (!rows.length) throw new NotFoundException();
+    return (await this.tripViews(userId, rows))[0];
+  }
+
+  private tripRows(userId: string) {
+    return this.db
+      .select({
+        trip: trips,
+        request: rideRequests,
+        driver: driverApplications,
+        stars: tripRatings.stars,
+        riderStars: riderRatings.stars,
+        reportId: tripReports.id,
+        riderName: users.name,
+      })
+      .from(trips)
+      .innerJoin(rideRequests, eq(rideRequests.id, trips.rideRequestId))
+      .innerJoin(driverApplications, eq(driverApplications.userId, trips.driverId))
+      .leftJoin(tripRatings, eq(tripRatings.tripId, trips.id))
+      .leftJoin(riderRatings, eq(riderRatings.tripId, trips.id))
+      .leftJoin(tripReports, and(eq(tripReports.tripId, trips.id), eq(tripReports.reporterId, userId)))
+      .innerJoin(users, eq(users.id, trips.riderId))
+      .$dynamic();
+  }
+
+  private async tripViews(userId: string, rows: Awaited<ReturnType<TripsService['tripRows']>>) {
     const rateAfter = Date.now() - RATE_WITHIN_MS;
-    return {
-      hasMore: rows.length > PAGE,
-      trips: rows.slice(0, PAGE).map(({ trip, request, driver, stars, riderStars, reportId }) => {
+    const driven = rows.filter((r) => r.trip.driverId === userId);
+    const riderReps = await this.ratings.ofRiders([...new Set(driven.map((r) => r.trip.riderId))]);
+    return rows.map(({ trip, request, driver, stars, riderStars, reportId, riderName }) => {
+        const as = trip.riderId === userId ? 'rider' : 'driver';
         // The rating this user gave on the trip (never the one they got).
         const myRating = as === 'rider' ? stars : riderStars;
         return {
@@ -201,15 +221,20 @@ export class TripsService {
         vehicleType: request.vehicleType,
         pickupAddress: request.pickupAddress,
         dropoffAddress: request.dropoffAddress,
+        pickup: { lat: request.pickupLat, lng: request.pickupLng, address: request.pickupAddress },
+        dropoff: { lat: request.dropoffLat, lng: request.dropoffLng, address: request.dropoffAddress },
         createdAt: trip.createdAt,
+        arrivedAt: trip.arrivedAt,
+        startedAt: trip.startedAt,
         endedAt: trip.endedAt,
         reported: reportId !== null,
         myRating,
         canRate: myRating === null && trip.status === 'completed' && !!trip.endedAt && trip.endedAt.getTime() > rateAfter,
-        ...(as === 'rider' && { driver: driverCard(driver) }),
+        ...(as === 'rider'
+          ? { driver: driverCard(driver) }
+          : { passenger: { firstName: riderName?.split(' ')[0] ?? null, rating: riderReps.get(trip.riderId) } }),
       };
-      }),
-    };
+      });
   }
 
   async act(userId: string, tripId: string, action: keyof typeof RULES, cancel: CancelTrip = {}) {

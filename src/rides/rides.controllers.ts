@@ -95,12 +95,12 @@ export class RiderRidesController {
   }
 
   @Put(':id/fare')
-  raiseFare(
+  setFare(
     @CurrentUser('id') riderId: string,
     @Param('id', { schema: idSchema }) id: string,
     @Body({ schema: fareSchema }) body: z.infer<typeof fareSchema>,
   ) {
-    return this.rides.raiseFare(riderId, id, body.offeredFare);
+    return this.rides.setFare(riderId, id, body.offeredFare);
   }
 
   @Post(':id/cancel')
@@ -208,6 +208,12 @@ export class TripsController {
     @Query({ schema: historySchema }) query: HistoryQuery,
   ) {
     return this.trips.history(userId, query);
+  }
+
+  /** One past or current trip of the caller's (Trip details). Declared after current and history. */
+  @Get(':id')
+  one(@CurrentUser('id') userId: string, @Param('id', { schema: idSchema }) id: string) {
+    return this.trips.one(userId, id);
   }
 
   @Get(':id/messages')
