@@ -20,7 +20,6 @@ import {
   notExists,
   desc,
   exists,
-  lt,
   type SQL,
 } from 'drizzle-orm';
 import { isUniqueViolation, type Database } from '../db/database.js';
@@ -493,10 +492,11 @@ export class RidesService {
   }
 
   /**
-   * The rider raises their fare for everyone (inDrive-style counter): drivers nearby see it at once, and the request
-   * gets a fresh 10 minutes. Up only: lowering after drivers have offered would be bait and switch.
+   * The rider changes their fare for everyone (the app's -5/+5 stepper): any whole PKR within 70%-150% of the
+   * suggested fare, up or down (owner, 24 Dec 2026). Drivers nearby see it at once; the request gets a fresh 10
+   * minutes. Drivers' own pending asks keep their amounts.
    */
-  async raiseFare(riderId: string, requestId: string, offeredFare: number) {
+  async setFare(riderId: string, requestId: string, offeredFare: number) {
     const now = new Date();
     const [current] = await this.db
       .select({ suggestedFare: rideRequests.suggestedFare })
@@ -512,14 +512,10 @@ export class RidesService {
           eq(rideRequests.riderId, riderId),
           eq(rideRequests.status, 'open'),
           gt(rideRequests.expiresAt, now),
-          lt(rideRequests.offeredFare, offeredFare),
         ),
       )
       .returning();
-    if (!request)
-      throw new ConflictException(
-        'You can only raise the fare of an open request',
-      );
+    if (!request) throw new ConflictException('This ride request is no longer open');
     const view = requestView(request);
     const nearby = await this.nearbyDrivers(request);
     this.realtime.notify(

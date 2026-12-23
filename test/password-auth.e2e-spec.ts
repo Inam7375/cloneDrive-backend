@@ -3,7 +3,8 @@ import type { INestApplication } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import { otpChallenges, signInFailures, users } from '../src/db/schema.js';
-import { createTestApp, firebaseIdToken } from './test-app.js';
+import { MfaService } from '@nestjs/authentication';
+import { createTestApp, firebaseIdToken, makeUser, totp } from './test-app.js';
 
 const DEVICE = 'device-aaaaaaaa';
 const PASSWORD = 'correct horse 42';
@@ -44,6 +45,22 @@ describe('Phone + password sign-in, terms, email (e2e)', () => {
     await signIn(phone, 'wrong password').expect(401);
     const unknown = await signIn(newPhone(), PASSWORD).expect(401); // same answer as a wrong password
     expect(unknown.body.message).toBe('Wrong phone number or password');
+  });
+
+  it('a staff member with an authenticator signs in to the app without it (the dashboard still needs it)', async () => {
+    const staff = await makeUser(app, t.db, 'ops');
+    const mfa = app.get(MfaService);
+    const { secret } = await mfa.enroll(staff.id, staff.phone);
+    expect(await mfa.confirm(staff.id, totp(secret))).toBe(true);
+
+    const set = await setPassword({ phone: staff.phone, code: await code(staff.phone), password: PASSWORD }).expect(200);
+    const signedIn = await signIn(staff.phone, PASSWORD).expect(200);
+    for (const { accessToken } of [set.body, signedIn.body])
+      await http().get('/me/profile').set('authorization', `Bearer ${accessToken as string}`).expect(200);
+    await http().post('/auth/otp/verify').send({ phone: staff.phone, deviceId: DEVICE, code: await code(staff.phone) }).expect(200);
+    await http().post('/auth/token/refresh').send({ refreshToken: signedIn.body.refreshToken }).expect(200);
+    // App tokens still never open staff routes.
+    await http().get('/admin/driver-applications').set('authorization', `Bearer ${signedIn.body.accessToken as string}`).expect(401);
   });
 
   it('5 wrong passwords lock the number for 15 minutes, account or not', async () => {

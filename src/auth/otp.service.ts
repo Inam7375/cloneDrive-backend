@@ -1,11 +1,12 @@
-import { HttpException, HttpStatus, Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
-import { TokenService } from '@nestjs/authentication';
+import { HttpException, HttpStatus, Inject, Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import { randomInt, timingSafeEqual } from 'node:crypto';
 import { FieldCipher } from '../common/field-cipher.js';
 import type { Database } from '../db/database.js';
 import { otpChallenges, users } from '../db/schema.js';
+import type { TokenService } from '@nestjs/authentication';
+import { APP_TOKENS } from './app-tokens.js';
 import { SmsSender } from './sms-sender.js';
 
 export const OTP_TTL_MS = 2 * 60_000;
@@ -20,7 +21,7 @@ export class OtpService {
     @InjectDrizzle() private readonly db: Database,
     private readonly cipher: FieldCipher,
     private readonly sms: SmsSender,
-    private readonly tokens: TokenService,
+    @Inject(APP_TOKENS) private readonly tokens: TokenService,
   ) {}
 
   /** Same answer whether or not the number has an account, so this route can't be used to find users. */

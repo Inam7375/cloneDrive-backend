@@ -22,6 +22,7 @@ import { SupportModule } from './support/support.js';
 import { SettingsModule } from './admin/settings.js';
 import { StaffModule } from './admin/staff.js';
 import { AuditModule } from './admin/audit.js';
+import { appTokenOptions } from './auth/app-tokens.js';
 
 @Public()
 @Controller('health')
@@ -41,8 +42,7 @@ class HealthController {
       useFactory: () => {
         const config = loadConfig();
         return {
-          accessToken: { key: config.JWT_SECRET, ttl: '15m' },
-          refreshToken: { ttl: '30d', absoluteTtl: '90d' },
+          ...appTokenOptions(config.JWT_SECRET),
           // Dashboard staff (spec §6): cookie session, signed out after 30 min idle, at most a 12 h shift.
           session: { absoluteTtl: '12h', idleTtl: '30m', trustedOrigins: [config.DASHBOARD_ORIGIN] },
           mfa: { encryption: { keys: [config.MFA_ENCRYPTION_KEY] }, issuer: 'Ride Dashboard', pendingTtl: '5m' },

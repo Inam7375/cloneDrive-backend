@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { appTokensProvider } from './app-tokens.js';
 import { AuthController, SessionsController } from './auth.controllers.js';
 import { JwtAuth, StaffSessionAuth } from './auth.js';
 import { StaffAuthController } from './staff-auth.controller.js';
@@ -14,6 +15,7 @@ import { RefreshTokenDbStore } from './refresh-token.store.js';
     JwtAuth,
     StaffSessionAuth,
     OtpService,
+    appTokensProvider,
     PasswordAuthService,
     FirebaseAuthService,
     firebaseVerifierProvider,

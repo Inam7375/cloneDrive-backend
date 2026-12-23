@@ -1,9 +1,9 @@
 # KLONE: Flutter ↔ backend integration guide
 
 **Audience:** the Flutter developer (`cloneDrive-mobileApp`)
-**Answers:** `FLUTTER_API_AUDIT.md` (22 Dec 2026)
-**Backend:** `main` after the `flutter-audit` branch is merged
-**Date:** 23 Dec 2026
+**Answers:** `FLUTTER_API_AUDIT.md` (22 Dec 2026) and `BACKEND_UPDATE_REQUEST.md` (23 Dec 2026, see §0)
+**Backend:** `main` after the `app-update-request` branch is merged
+**Date:** 24 Dec 2026
 
 The backend is the source of truth. Where the mock app and this guide differ, change the app. Every route here exists and has tests.
 
@@ -11,6 +11,57 @@ More detail lives in three files next to this one:
 - [`authentication.md`](authentication.md): every sign-in route, step by step.
 - [`profile.md`](profile.md): profile, photo, ratings, staff.
 - [`MODULES.md`](MODULES.md): every module and its rules.
+
+---
+
+## 0. Answers to `BACKEND_UPDATE_REQUEST.md` (24 Dec 2026)
+
+### 0.1 Fixed: staff phones can sign in to the app
+
+Cause: the auth library asked every user with a dashboard authenticator for a TOTP code before issuing **any** token. App sign-in now uses a token service with no second factor. The authenticator stays required for the dashboard only (`/staff/auth/*`, cookie session). App bearer tokens still never open staff routes (401).
+
+Covered routes: `/auth/password/set`, `/auth/password`, `/auth/otp/verify`, `/auth/firebase`, `/auth/token/refresh`. All of them go through the same token step. A test signs in an enrolled staff member with `/auth/password/set`, `/auth/password`, `/auth/otp/verify` and `/auth/token/refresh`, and calls `GET /me/profile` with the tokens. It's on the live server once this branch is merged into `main` (the deploy runs on every push to `main`).
+
+### 0.2 Decisions (owner, 24 Dec 2026)
+
+| Topic | Rule | Flutter |
+|---|---|---|
+| Passenger complete ride | **Driver completes, rider confirms.** No rider complete. | Remove passenger Complete ride. |
+| Cash or online pay | **Cash only.** No payment route. | Hide the Pay for ride screen. |
+| Prepaid or postpaid | **Postpaid.** No wallet APIs. | Rebuild wallet / start shift around `GET /driver/fees` (§10). |
+| Lower the fare | **Allowed.** `PUT /rides/:id/fare` takes any whole PKR inside `minFare`..`maxFare`, up or down, while the request is open. The −5/+5 stepper is the app's. | Keep −5 and +5. |
+| Cancel after start | **Not allowed.** Cancel only before `in_progress`. | Hide Cancel once the ride starts. |
+| SOS timing | **API stays open from `driver_assigned`.** | You may hide the button until `in_progress`. |
+| No-show wait | **5 minutes after Arrived** stays. Earlier: 409. | Show Report no-show with a countdown to 5:00. |
+| Women-only | Kept. | Add the switch for women riders. |
+| Map tiles | **Not chosen yet.** | OSM for development only (§7). |
+
+### 0.3 New and changed routes
+
+| Route | What |
+|---|---|
+| `GET /trips/:id` | **New.** One trip the caller rode or drove, any status. Same item as history (§12). 404 for anyone else. |
+| `GET /trips/history?as=driver` | **Changed.** Each row now has `passenger: { firstName, rating }`. First name only, no phone. |
+| `PUT /rides/:id/fare` | **Changed.** Up or down inside the band (was raise only). |
+| `DELETE /me/push-token` | Body `{ "token": "…" }`, the same value you registered. 204. |
+| `GET /driver/application` | Already returns `recordingConsentAt` (the time consent was given). Shape unchanged: `{ application, documents, missingDocuments }`. |
+
+### 0.4 Timeouts (live numbers)
+
+| What | Value |
+|---|---|
+| Open ride request | Expires **10 minutes** after it's created. Changing the fare restarts the 10 minutes. |
+| Driver offers | No timer of their own: they live as long as the request. |
+| No-show | Allowed **5 minutes** after the driver taps Arrived. |
+| Rating | Within **7 days** of the trip ending. |
+| Sign-in code (our SMS) | **2 minutes**, 5 tries, one new code a minute. |
+| Access token | **15 minutes**. Refresh token: 30 days idle, 90 days at most. |
+| Password lockout | 5 wrong tries lock the number for **15 minutes**. |
+| SOS recording upload link | **15 minutes**. |
+
+### 0.5 Production services
+
+The live server runs with the development stand-ins (the OTP in the log is `DevSmsSender`). That's expected during integration and isn't meant for launch. Each one needs an account or keys from the owner before production; the backend refuses to start in production mode until they're set (§15). Flutter can integrate against the stand-ins now.
 
 ---
 
@@ -157,7 +208,7 @@ Same as 4.1: a fresh code, then `POST /auth/password/set`. It replaces the passw
 | GET / PUT | `/me/places` | | Saved places (home, work, other) |
 | GET | `/me/places/recent` | | Recent pickups and drop-offs |
 | GET / PUT | `/me/trusted-contacts` | `[{ name, phone }]` (a plain array, replaces the list) | Up to 5. They get an SMS with a tracking link when SOS starts. |
-| PUT / DELETE | `/me/push-token` | `{ token }` | The phone's Firebase Installation ID (FID). 204. |
+| PUT / DELETE | `/me/push-token` | `{ token }` on both | The phone's Firebase Installation ID (FID), the value the backend sends pushes to. DELETE takes the same token. 204. |
 
 `GET /me/profile`:
 
@@ -438,7 +489,7 @@ Events: `fees.unpaid` `{ unpaidTotal, bills, blocksInDays }`, `fees.paid` `{ bil
 | POST | `/rides/:id/offers/:offerId/accept` | |
 | POST | `/rides/:id/offers/:offerId/counter` | `{ amount }`, once per driver, between your fare and their ask |
 | POST | `/rides/:id/offers/:offerId/decline` | |
-| PUT | `/rides/:id/fare` | `{ offeredFare }`: raise for everyone |
+| PUT | `/rides/:id/fare` | `{ offeredFare }`: change the fare for everyone, up or down inside the band |
 | POST | `/rides/:id/cancel` | `{ reason?, note? }` |
 
 `POST /rides`:
@@ -509,7 +560,8 @@ Events on this screen: `ride.offer` (new or updated offer, same shape as one ite
 | Method | Path | Who | Body |
 |---|---|---|---|
 | GET | `/trips/current` | both | → `{ trip }`, or `{ trip: null }` |
-| GET | `/trips/history?as=rider\|driver&page=1` | both | 20 a page |
+| GET | `/trips/history?as=rider\|driver&page=1` | both | 20 a page, `{ hasMore, trips }` |
+| GET | `/trips/:id` | both | **New.** One trip (Trip details), same item shape |
 | POST | `/trips/:id/arrive` | driver | |
 | POST | `/trips/:id/start` | driver | |
 | POST | `/trips/:id/complete` | driver | |
@@ -550,6 +602,32 @@ Events on this screen: `ride.offer` (new or updated offer, same shape as one ite
 - `driverLocation` is only in the rider's view. **New:** it also arrives live as `trip.location` `{ tripId, lat, lng, at }` every time the driver's phone reports (~10 s), so the map moves without polling.
 - In the driver's view, `rider` is `{ firstName, rating }` (**new:** `firstName`, first name only).
 - Fare field is `agreedFare` (the audit called it `fare`).
+
+History item and `GET /trips/:id`:
+
+```json
+{
+  "id": "trip-1",
+  "role": "driver",
+  "status": "completed",
+  "cancelledByMe": false,
+  "cancelReason": null,
+  "agreedFare": 540,
+  "vehicleType": "car",
+  "pickupAddress": "F-7/2, Islamabad",
+  "dropoffAddress": "Blue Area, Islamabad",
+  "pickup": { "lat": 33.7213, "lng": 73.0571, "address": "F-7/2, Islamabad" },
+  "dropoff": { "lat": 33.6938, "lng": 73.0652, "address": "Blue Area, Islamabad" },
+  "createdAt": "…", "arrivedAt": "…", "startedAt": "…", "endedAt": "…",
+  "reported": false,
+  "myRating": null,
+  "canRate": true,
+  "passenger": { "firstName": "Sara", "rating": { "average": 4.8, "count": 12, "cancelRate": 4 } }
+}
+```
+
+- `role: "rider"` rows have `driver` (the driver card) instead of `passenger`.
+- `myRating` is the stars **you** gave on that trip, never the ones you got.
 
 `trip.updated` event: `{ id, status, riderConfirmedEnd, cancelledBy: "rider" | "driver" | null, cancelReason }`. When the other side cancelled, ask "Were you pressured to cancel?" and send `POST /trips/:id/report {category: "pressured_to_cancel"}` on yes.
 
