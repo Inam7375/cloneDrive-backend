@@ -1,10 +1,10 @@
 import { and, between, lte, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 
-/** Islamabad + Rawalpindi. Requests outside this box are refused. */
+/** Islamabad, Rawalpindi, and Peshawar. Requests outside this box are refused. */
 export const SERVICE_AREA = {
   minLat: 33.4,
-  maxLat: 33.85,
-  minLng: 72.75,
+  maxLat: 34.2,
+  minLng: 71.3,
   maxLng: 73.4,
 };
 export const MATCH_RADIUS_KM = 5;

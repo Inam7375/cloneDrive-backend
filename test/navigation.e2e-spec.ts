@@ -7,6 +7,7 @@ import { createTestApp, makeUser } from './test-app.js';
 const F7 = { lat: 33.72, lng: 73.05 };
 const SADDAR = { lat: 33.6, lng: 73.05 };
 const LAHORE = { lat: 31.52, lng: 74.35 };
+const PESHAWAR = { lat: 34.0151, lng: 71.5249 };
 
 const valhallaTrip = {
   trip: {
@@ -115,7 +116,7 @@ describe('Navigation (e2e)', () => {
     expect(res.body[0]).toMatchObject({ name: 'Jinnah Super gate 2 (rickshaw stand)', source: 'landmark' });
     expect(res.body[1]).toEqual({ name: 'Jinnah Super Market', address: 'F-7, Islamabad', lat: 33.7294, lng: 73.0479, source: 'osm' });
     const photonUrl = calls.at(-1)!.url;
-    expect(photonUrl.searchParams.get('bbox')).toBe('72.75,33.4,73.4,33.85');
+    expect(photonUrl.searchParams.get('bbox')).toBe('71.3,33.4,73.4,34.2');
     expect(photonUrl.searchParams.get('q')).toBe('jinnah super');
 
     const wild = await as(http().get('/places/search').query({ q: '%%' })).expect(200);
@@ -132,6 +133,7 @@ describe('Navigation (e2e)', () => {
     photon = 'down';
     await as(http().get('/places/reverse').query(F7)).expect(503);
     photon = { status: 200, body: photonHit };
+    await as(http().get('/places/reverse').query(PESHAWAR)).expect(200);
     await as(http().get('/places/reverse').query(LAHORE)).expect(400);
   });
 });

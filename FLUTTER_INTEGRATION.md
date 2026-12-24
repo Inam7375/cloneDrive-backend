@@ -70,7 +70,7 @@ The live server runs with the development stand-ins (the OTP in the log is `DevS
 | # | Topic | Decision (final) | What Flutter does |
 |---|---|---|---|
 | 1 | Sign-in | **Phone + password.** A code (our SMS or Firebase) only to create the account and for "Forgot password". | Keep the password screens. Use §4. |
-| 2 | Launch city | **Islamabad and Rawalpindi.** Pickups and drop-offs outside are refused (400). | Replace the Lahore mock places. |
+| 2 | Launch city | **Islamabad, Rawalpindi, and Peshawar.** Pickups and drop-offs outside are refused (400). | Replace the Lahore mock places. |
 | 3 | Driver money | **Postpaid, no wallet.** 8% of each completed ride until the daily cap, billed the next day at 04:05. Pay by in-app top-up. Reminder at 2 days old; blocked on the 5th day. | Remove the prepaid wallet, "start minimum" and wallet balance. Use `GET /driver/fees` (§10). |
 | 4 | Daily caps | **Bike 200 · rickshaw 300 · small car 400 · premium 500 PKR.** Staff can change them; read them from `GET /driver/fees`, never hard-code. | Drop 220/260/350/450. |
 | 5 | Vehicles | **Up to 4 vehicles**, even two of one type. **Built now** (§8). | Keep My vehicles / Add vehicle. |

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { VEHICLE_TYPES } from '../db/schema.js';
 import { SERVICE_AREA } from './geo.js';
 
-const outside = 'is outside the service area (Islamabad and Rawalpindi)';
+const outside = 'is outside the service area (Islamabad, Rawalpindi, and Peshawar)';
 const place = z.strictObject({
   lat: z
     .number()

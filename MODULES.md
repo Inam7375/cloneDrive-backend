@@ -268,7 +268,7 @@ The server returns `accessToken` (15 minutes), `refreshToken` (rotating) and `de
 | Field | Rules |
 |---|---|
 | `vehicleType` | `bike` (Motorbike), `rickshaw`, `car` (Simple Small Car) or `premium` (Premium AC Car) |
-| `pickup`, `dropoff` | `{ lat, lng, address }`, inside the service area (Islamabad and Rawalpindi) |
+| `pickup`, `dropoff` | `{ lat, lng, address }`, inside the service area (Islamabad, Rawalpindi, and Peshawar) |
 | `offeredFare` | Whole PKR, **70%–150% of our suggested fare** for that route and type (the backend routes it itself; outside: 400 `The fare must be between Rs X and Rs Y for this trip`). Raises and drivers' asks are held to the same range |
 | `womenOnly` | Optional. Only riders whose profile gender is female |
 | `autoMatch` | Optional, default `false`. On: the first driver who accepts the rider's fare gets the ride, without the rider picking |
