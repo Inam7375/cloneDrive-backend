@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, avg, count, eq, gt, inArray, or, sql } from 'drizzle-orm';
+import { and, avg, count, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { isUniqueViolation, type Database } from '../db/database.js';
 import { REPORT_CATEGORIES, riderRatings, tripRatings, tripReports, trips } from '../db/schema.js';
@@ -95,6 +95,26 @@ export class RatingsService {
       throw error;
     }
     return { stars };
+  }
+
+  /** The rider closes the "Rate your ride" pop-up. Rating from trip history stays possible until the 7 days end. */
+  async skip(userId: string, tripId: string) {
+    const done = await this.db
+      .update(trips)
+      .set({ riderRatingSkippedAt: new Date() })
+      .where(
+        and(
+          eq(trips.id, tripId),
+          eq(trips.riderId, userId),
+          eq(trips.status, 'completed'),
+          isNull(trips.riderRatingSkippedAt),
+        ),
+      )
+      .returning({ id: trips.id });
+    if (!done.length) {
+      const [trip] = await this.db.select({ id: trips.id }).from(trips).where(and(eq(trips.id, tripId), eq(trips.riderId, userId), eq(trips.status, 'completed')));
+      if (!trip) throw new NotFoundException('No completed trip of yours');
+    }
   }
 
   /** The trip's rider or driver, once per trip each. Staff get it live. */

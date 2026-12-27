@@ -25,6 +25,9 @@ export const STAFF_ROLES = ['safety', 'ops', 'finance', 'admin'] as const;
 export const userRole = pgEnum('user_role', ['user', ...STAFF_ROLES]);
 
 export const gender = pgEnum('gender', ['male', 'female']);
+// Which side of the app the user used last; the app opens there. One side at a time (going online / requesting checks it).
+export const APP_MODES = ['rider', 'driver'] as const;
+export const appMode = pgEnum('app_mode', APP_MODES);
 
 export const users = pgTable('users', {
   id: uuid().primaryKey().defaultRandom(),
@@ -41,6 +44,7 @@ export const users = pgTable('users', {
   termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }),
   // "Show your location to drivers": off = drivers browsing requests see the pickup only to ~500 m until matched.
   showLocationToDrivers: boolean('show_location_to_drivers').notNull().default(true),
+  lastRole: appMode('last_role').notNull().default('rider'),
   createdAt: createdAt(),
 });
 
@@ -373,6 +377,8 @@ export const trips = pgTable(
     cancelReason: cancelReason('cancel_reason'),
     cancelNote: text('cancel_note'),
     riderConfirmedEnd: boolean('rider_confirmed_end').notNull().default(false),
+    // The rider closed the "Rate your ride" pop-up without rating; it stops showing (rating stays open 7 days).
+    riderRatingSkippedAt: timestamp('rider_rating_skipped_at', { withTimezone: true }),
     arrivedAt: timestamp('arrived_at', { withTimezone: true }),
     startedAt: timestamp('started_at', { withTimezone: true }),
     endedAt: timestamp('ended_at', { withTimezone: true }),
