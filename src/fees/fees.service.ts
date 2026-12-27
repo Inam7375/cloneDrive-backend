@@ -386,7 +386,7 @@ export class FeesService {
   }
 
   /** The percent and cap per vehicle type in force on that shift day. */
-  private async rulesFor(shiftDate: string): Promise<Record<VehicleType, FeeRule>> {
+  async rulesFor(shiftDate: string): Promise<Record<VehicleType, FeeRule>> {
     const rows = await this.db
       .select()
       .from(feeConfig)

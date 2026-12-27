@@ -1,0 +1,185 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "4eac715f-a1ef-4243-bc02-5c6a22eccdc2",
+  "prevIds": [
+    "9367b950-2a5d-466c-a4dd-fd156f99dc55"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "driver_application_status"
+      ],
+      "writes": [
+        "s|enum|public.driver_application_status"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "driver_applications",
+        "hold_note"
+      ],
+      "writes": [
+        "s|col|public.driver_applications.hold_note",
+        "n|col|public.driver_applications.hold_note",
+        "e|col|public.driver_applications.hold_note"
+      ],
+      "reads": [
+        "n|tbl|public.driver_applications",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "driver_applications",
+        "held_by"
+      ],
+      "writes": [
+        "s|col|public.driver_applications.held_by",
+        "n|col|public.driver_applications.held_by",
+        "e|col|public.driver_applications.held_by"
+      ],
+      "reads": [
+        "n|tbl|public.driver_applications",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "driver_applications",
+        "held_at"
+      ],
+      "writes": [
+        "s|col|public.driver_applications.held_at",
+        "n|col|public.driver_applications.held_at",
+        "e|col|public.driver_applications.held_at"
+      ],
+      "reads": [
+        "n|tbl|public.driver_applications",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "driver_applications"
+      ],
+      "writes": [
+        "s|fk|public.driver_applications.driver_applications_held_by_users_id_fkey",
+        "n|fk|public.driver_applications.driver_applications_held_by_users_id_fkey",
+        "e|fk|public.driver_applications.driver_applications_held_by_users_id_fkey",
+        "n|con|public.driver_applications.driver_applications_held_by_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.driver_applications",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.driver_applications.held_by",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "driver_applications",
+        "name": "hold_note",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "driver_applications",
+        "name": "held_by",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "driver_applications",
+        "name": "held_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "driver_applications",
+        "name": "driver_applications_held_by_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "held_by"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "enums\u0000[\"public\",\"driver_application_status\"]",
+      "set": {
+        "values": [
+          "draft",
+          "submitted",
+          "approved",
+          "rejected",
+          "on_hold"
+        ]
+      }
+    }
+  ]
+}

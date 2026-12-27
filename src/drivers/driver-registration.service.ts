@@ -8,10 +8,10 @@ import {
 } from '@nestjs/common';
 import { stripImageMetadata } from '../common/image-meta.js';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, asc, count, eq, gt, inArray, isNull, max } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, isNull, max, or, sql } from 'drizzle-orm';
 import { FieldCipher } from '../common/field-cipher.js';
 import { isUniqueViolation, type Database } from '../db/database.js';
-import { auditLog, DOCUMENT_TYPES, driverApplications, driverDocuments, fakeGpsFlags, users, vehicleDocuments, vehicles } from '../db/schema.js';
+import { APPLICATION_STATUSES, auditLog, DOCUMENT_TYPES, driverApplications, driverDocuments, fakeGpsFlags, users, vehicleDocuments, vehicles } from '../db/schema.js';
 import { GENDER_MISMATCH } from '../users/profile.js';
 import { detectContentType, DocumentStorage } from './document-storage.js';
 import type { ApplicationDetails } from './driver-registration.schemas.js';
@@ -24,6 +24,7 @@ const REQUIRED_DOCUMENTS = DOCUMENT_TYPES.filter((t) => t !== 'police_certificat
 type Reviewer = { id: string; ip: string | undefined };
 
 const EDITABLE = ['draft', 'rejected'] as const;
+const IN_REVIEW = ['submitted', 'on_hold'] as const;
 const PAGE_SIZE = 50;
 
 @Injectable()
@@ -83,10 +84,6 @@ export class DriverRegistrationService {
   }
 
   async uploadDocument(userId: string, type: DocumentType, file: Express.Multer.File | undefined) {
-    if (!file) throw new BadRequestException('file is required');
-    const contentType = detectContentType(file.buffer);
-    if (!contentType) throw new UnsupportedMediaTypeException('Only JPEG, PNG or PDF files are accepted');
-
     const [application] = await this.db
       .select({ status: driverApplications.status })
       .from(driverApplications)
@@ -94,7 +91,13 @@ export class DriverRegistrationService {
     if (application && !(EDITABLE as readonly string[]).includes(application.status)) {
       throw new ConflictException('Application is under review or already approved');
     }
+    return this.storeDocument(userId, type, file);
+  }
 
+  private async storeDocument(userId: string, type: DocumentType, file: Express.Multer.File | undefined) {
+    if (!file) throw new BadRequestException('file is required');
+    const contentType = detectContentType(file.buffer);
+    if (!contentType) throw new UnsupportedMediaTypeException('Only JPEG, PNG or PDF files are accepted');
     const storageKey = `drivers/${userId}/${type}`; // server-chosen key: re-upload replaces, no client path input
     // The selfie is shown to riders: no GPS or device data may ride along with it.
     const body = stripImageMetadata(file.buffer, contentType);
@@ -124,21 +127,77 @@ export class DriverRegistrationService {
 
   // ---- Staff side ----
 
-  list(status: Application['status'], page: number) {
+  list(status: Application['status'], page: number, search?: string) {
+    const like = search && `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`; // user text matched literally
     return this.db
       .select({
         userId: driverApplications.userId,
         fullName: driverApplications.fullName,
+        phone: users.phone,
         vehicleType: driverApplications.vehicleType,
+        vehiclePlate: driverApplications.vehiclePlate,
         gender: driverApplications.gender,
         status: driverApplications.status,
         submittedAt: driverApplications.submittedAt,
+        reviewedAt: driverApplications.reviewedAt,
+        heldAt: driverApplications.heldAt,
       })
       .from(driverApplications)
-      .where(eq(driverApplications.status, status))
+      .innerJoin(users, eq(users.id, driverApplications.userId))
+      .where(
+        and(
+          eq(driverApplications.status, status),
+          like ? or(sql`${driverApplications.fullName} ilike ${like}`, sql`${users.phone} like ${like}`, sql`${driverApplications.vehiclePlate} ilike ${like}`) : undefined,
+        ),
+      )
       .orderBy(asc(driverApplications.submittedAt), asc(driverApplications.userId))
       .limit(PAGE_SIZE)
       .offset((page - 1) * PAGE_SIZE);
+  }
+
+  /** How many applications are in each status (the review queue's tabs). */
+  async counts() {
+    const rows = await this.db.select({ status: driverApplications.status, n: count() }).from(driverApplications).groupBy(driverApplications.status);
+    return Object.fromEntries(APPLICATION_STATUSES.map((s) => [s, rows.find((r) => r.status === s)?.n ?? 0]));
+  }
+
+  /** Pause the review with a staff-only note; approve, reject or resume later. */
+  async hold(reviewer: Reviewer, userId: string, note: string) {
+    const now = new Date();
+    const [row] = await this.db
+      .update(driverApplications)
+      .set({ status: 'on_hold', holdNote: note, heldBy: reviewer.id, heldAt: now, updatedAt: now })
+      .where(and(eq(driverApplications.userId, userId), inArray(driverApplications.status, IN_REVIEW)))
+      .returning();
+    if (!row) throw new ConflictException('Only an application under review can be put on hold');
+    await this.audit(this.db, reviewer, 'driver_application.on_hold', userId);
+    return { userId, status: row.status };
+  }
+
+  /** Back to the queue (on hold → submitted). The note stays for the record. */
+  async resume(reviewer: Reviewer, userId: string) {
+    const [row] = await this.db
+      .update(driverApplications)
+      .set({ status: 'submitted', updatedAt: new Date() })
+      .where(and(eq(driverApplications.userId, userId), eq(driverApplications.status, 'on_hold')))
+      .returning();
+    if (!row) throw new ConflictException('This application is not on hold');
+    await this.audit(this.db, reviewer, 'driver_application.resumed', userId);
+    return { userId, status: row.status };
+  }
+
+  /** Staff replace a document for the driver (e.g. a clearer photo sent on WhatsApp) while it's under review. */
+  async staffUpload(reviewer: Reviewer, userId: string, type: DocumentType, file: Express.Multer.File | undefined) {
+    const [application] = await this.db
+      .select({ status: driverApplications.status })
+      .from(driverApplications)
+      .where(eq(driverApplications.userId, userId));
+    if (!application) throw new NotFoundException();
+    if (!(IN_REVIEW as readonly string[]).includes(application.status))
+      throw new ConflictException('Documents can only be replaced while the application is under review');
+    const doc = await this.storeDocument(userId, type, file);
+    await this.audit(this.db, reviewer, `driver_application.document_replaced:${type}`, userId);
+    return doc;
   }
 
   /** Full record with the CNIC in clear and document links. Every view is audit-logged. */
@@ -181,9 +240,9 @@ export class DriverRegistrationService {
       const [row] = await tx
         .update(driverApplications)
         .set({ ...decision, reviewedBy: reviewer.id, reviewedAt: now, updatedAt: now })
-        .where(and(eq(driverApplications.userId, userId), eq(driverApplications.status, 'submitted')))
+        .where(and(eq(driverApplications.userId, userId), inArray(driverApplications.status, IN_REVIEW)))
         .returning();
-      if (!row) throw new ConflictException('Only a submitted application can be reviewed');
+      if (!row) throw new ConflictException('Only an application under review can be approved or rejected');
       if (decision.status === 'approved') await this.addFirstVehicle(tx, row);
       await this.audit(tx, reviewer, `driver_application.${decision.status}`, userId);
       return this.publicView(row);
@@ -236,7 +295,8 @@ export class DriverRegistrationService {
   }
 
   /** What the driver sees: CNIC masked to its last 4 digits, no hashes or reviewer ids. */
-  private publicView({ cnicEncrypted, cnicHash: _h, reviewedBy: _r, ...rest }: Application) {
-    return { ...rest, cnicMasked: `*********${this.cipher.decrypt(cnicEncrypted).slice(-4)}` };
+  private publicView({ cnicEncrypted, cnicHash: _h, reviewedBy: _r, holdNote: _n, heldBy: _b, heldAt: _a, ...rest }: Application) {
+    // The driver sees an application on hold as still waiting for review.
+    return { ...rest, status: rest.status === 'on_hold' ? ('submitted' as const) : rest.status, cnicMasked: `*********${this.cipher.decrypt(cnicEncrypted).slice(-4)}` };
   }
 }
