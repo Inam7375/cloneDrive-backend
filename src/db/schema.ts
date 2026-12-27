@@ -59,7 +59,8 @@ export const signInFailures = pgTable('sign_in_failures', {
 // car = "Simple Small Car", premium = "Premium AC Car", bike = "Motorbike".
 export const VEHICLE_TYPES = ['bike', 'rickshaw', 'car', 'premium'] as const;
 export type VehicleType = (typeof VEHICLE_TYPES)[number];
-export const APPLICATION_STATUSES = ['draft', 'submitted', 'approved', 'rejected'] as const;
+// on_hold: staff paused the review (e.g. calling the driver); the driver still sees "submitted".
+export const APPLICATION_STATUSES = ['draft', 'submitted', 'approved', 'rejected', 'on_hold'] as const;
 export const DOCUMENT_TYPES = [
   'cnic_front',
   'cnic_back',
@@ -99,6 +100,9 @@ export const driverApplications = pgTable(
     suspendedAt: timestamp('suspended_at', { withTimezone: true }),
     suspendedReason: text('suspended_reason'),
     rejectionReason: text('rejection_reason'),
+    holdNote: text('hold_note'), // staff only, never shown to the driver
+    heldBy: uuid('held_by').references(() => users.id),
+    heldAt: timestamp('held_at', { withTimezone: true }),
     rejectedDocuments: documentType('rejected_documents').array(), // which documents to re-upload; cleared on resubmit
     reviewedBy: uuid('reviewed_by').references(() => users.id),
     reviewedAt: timestamp('reviewed_at', { withTimezone: true }),

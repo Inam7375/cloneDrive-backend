@@ -16,7 +16,10 @@ import {
 import { CurrentUser } from '@nestjs/authentication';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { alias } from 'drizzle-orm/pg-core';
-import { and, asc, desc, eq, gte, isNotNull, lt, or, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, isNotNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { feeFor } from '../fees/fee-rules.js';
+import { FeesModule } from '../fees/fees.module.js';
+import { FeesService } from '../fees/fees.service.js';
 import { z } from 'zod';
 import { pkMobile } from '../auth/auth.controllers.js';
 import { Staff } from '../auth/auth.js';
@@ -29,6 +32,7 @@ import {
   rideRequests,
   sosIncidents,
   TRIP_STATUSES,
+  VEHICLE_TYPES,
   tripMessages,
   riderRatings,
   tripRatings,
@@ -43,8 +47,16 @@ const page = z.coerce.number().int().min(1).max(1000).default(1);
 const day = z.iso.date(); // YYYY-MM-DD, Pakistan time
 const reason = z.strictObject({ reason: z.string().trim().min(5).max(500) });
 
+export const tripFilterSchema = z.strictObject({
+  status: z.enum(TRIP_STATUSES).optional(),
+  vehicleType: z.enum(VEHICLE_TYPES).optional(),
+  phone: pkMobile.optional(), // rider's or driver's
+  from: day.optional(),
+  to: day.optional(),
+});
 export const tripListSchema = z.strictObject({
   status: z.enum(TRIP_STATUSES).optional(),
+  vehicleType: z.enum(VEHICLE_TYPES).optional(),
   phone: pkMobile.optional(), // rider's or driver's
   from: day.optional(),
   to: day.optional(),
@@ -62,37 +74,101 @@ export class OpsService {
     @InjectDrizzle() private readonly db: Database,
     private readonly cipher: FieldCipher,
     private readonly realtime: RealtimeGateway,
+    private readonly fees: FeesService,
   ) {}
 
-  /** Newest first. No phones or names in the list: those are in the (logged) trip view. */
-  async trips(q: z.infer<typeof tripListSchema>) {
+  /** The WHERE for the trips list and its totals; null = a phone that has no account (so: no trips). */
+  private async tripFilters(q: z.infer<typeof tripFilterSchema>): Promise<SQL | undefined | null> {
     const filters: (SQL | undefined)[] = [
       q.status ? eq(trips.status, q.status) : undefined,
+      q.vehicleType ? eq(rideRequests.vehicleType, q.vehicleType) : undefined,
       q.from ? gte(trips.createdAt, pkDayStart(q.from)) : undefined,
       q.to ? lt(trips.createdAt, new Date(pkDayStart(q.to).getTime() + 86_400_000)) : undefined,
     ];
     if (q.phone) {
       const [u] = await this.db.select({ id: users.id }).from(users).where(eq(users.phone, q.phone));
-      if (!u) return [];
+      if (!u) return null;
       filters.push(or(eq(trips.riderId, u.id), eq(trips.driverId, u.id)));
     }
+    return and(...filters);
+  }
+
+  /** Newest first. No phones or names in the list: those are in the (logged) trip view. */
+  async trips({ page, ...q }: z.infer<typeof tripListSchema>) {
+    const where = await this.tripFilters(q);
+    if (where === null) return [];
     return this.db
       .select({
         id: trips.id,
         status: trips.status,
         fare: trips.agreedFare,
+        offeredFare: rideRequests.offeredFare,
         vehicleType: rideRequests.vehicleType,
+        womenOnly: rideRequests.womenOnly,
         pickupAddress: rideRequests.pickupAddress,
         dropoffAddress: rideRequests.dropoffAddress,
+        cancelReason: trips.cancelReason,
+        stars: tripRatings.stars,
         createdAt: trips.createdAt,
+        startedAt: trips.startedAt,
         endedAt: trips.endedAt,
       })
       .from(trips)
       .innerJoin(rideRequests, eq(rideRequests.id, trips.rideRequestId))
-      .where(and(...filters))
+      .leftJoin(tripRatings, eq(tripRatings.tripId, trips.id))
+      .where(where)
       .orderBy(desc(trips.createdAt), desc(trips.id))
       .limit(PAGE)
-      .offset((q.page - 1) * PAGE);
+      .offset((page - 1) * PAGE);
+  }
+
+  /**
+   * KPIs for the same filters: ride counts, ride value (completed fares, cash the drivers took) and our fee on those
+   * rides (the 8%-to-daily-cap rule per driver, shift day and vehicle type, as billing does).
+   */
+  async tripSummary(q: z.infer<typeof tripFilterSchema>) {
+    const empty = { total: 0, completed: 0, cancelled: 0, active: 0, rideValue: 0, fees: 0, averageFare: 0, cancelRate: 0, pages: 0 };
+    const where = await this.tripFilters(q);
+    if (where === null) return empty;
+    const byStatus = await this.db
+      .select({ status: trips.status, n: count(), value: sql<number>`coalesce(sum(${trips.agreedFare}), 0)`.mapWith(Number) })
+      .from(trips)
+      .innerJoin(rideRequests, eq(rideRequests.id, trips.rideRequestId))
+      .where(where)
+      .groupBy(trips.status);
+    // Shift day = PKT (UTC+5) minus 4 h = UTC+1.
+    // shortcut: one row per driver per shift day in range; fine for months of data, pre-aggregate if it gets slow.
+    const days = await this.db
+      .select({
+        shiftDate: sql<string>`to_char(${trips.endedAt} at time zone 'UTC' + interval '1 hour', 'YYYY-MM-DD')`,
+        vehicleType: rideRequests.vehicleType,
+        fares: sql<number[]>`array_agg(${trips.agreedFare})`,
+      })
+      .from(trips)
+      .innerJoin(rideRequests, eq(rideRequests.id, trips.rideRequestId))
+      .where(and(where, eq(trips.status, 'completed'), isNotNull(trips.endedAt)))
+      .groupBy(trips.driverId, sql`1`, rideRequests.vehicleType);
+    const rules = new Map<string, Awaited<ReturnType<FeesService['rulesFor']>>>();
+    let fees = 0;
+    for (const d of days) {
+      if (!rules.has(d.shiftDate)) rules.set(d.shiftDate, await this.fees.rulesFor(d.shiftDate));
+      fees += feeFor(d.fares.map(Number), rules.get(d.shiftDate)![d.vehicleType]);
+    }
+    const n = (s: string) => byStatus.find((r) => r.status === s)?.n ?? 0;
+    const total = byStatus.reduce((a, r) => a + r.n, 0);
+    const completed = n('completed');
+    const rideValue = byStatus.find((r) => r.status === 'completed')?.value ?? 0;
+    return {
+      total,
+      completed,
+      cancelled: n('cancelled'),
+      active: n('driver_assigned') + n('driver_arrived') + n('in_progress'),
+      rideValue,
+      fees,
+      averageFare: completed ? Math.round(rideValue / completed) : 0,
+      cancelRate: total ? Math.round((100 * n('cancelled')) / total) : 0,
+      pages: Math.ceil(total / PAGE),
+    };
   }
 
   /** Everything about one trip, the chat included (reports of harassment need it). */
@@ -233,6 +309,12 @@ export class OpsController {
     return this.ops.trips(q);
   }
 
+  /** KPIs for the trips list's filters. Declared before 'trips/:id'. */
+  @Get('trips/summary')
+  tripSummary(@Query({ schema: tripFilterSchema }) q: z.infer<typeof tripFilterSchema>) {
+    return this.ops.tripSummary(q);
+  }
+
   @Get('trips/:id')
   trip(@CurrentUser('id') staffId: string, @Ip() ip: string, @Param('id', id) tripId: string) {
     return this.ops.trip({ id: staffId, ip }, tripId);
@@ -267,5 +349,5 @@ export class OpsController {
   }
 }
 
-@Module({ imports: [RealtimeModule], controllers: [OpsController], providers: [OpsService] })
+@Module({ imports: [RealtimeModule, FeesModule], controllers: [OpsController], providers: [OpsService] })
 export class OpsModule {}

@@ -20,6 +20,7 @@ import { DriverRegistrationService } from './driver-registration.service.js';
 import {
   applicationDetailsSchema,
   documentTypeSchema,
+  holdSchema,
   listApplicationsSchema,
   rejectSchema,
   userIdSchema,
@@ -68,7 +69,13 @@ export class AdminDriverApplicationsController {
 
   @Get()
   list(@Query({ schema: listApplicationsSchema }) query: z.infer<typeof listApplicationsSchema>) {
-    return this.registration.list(query.status, query.page);
+    return this.registration.list(query.status, query.page, query.search);
+  }
+
+  /** Per-status totals for the queue tabs. Declared before ':userId'. */
+  @Get('counts')
+  counts() {
+    return this.registration.counts();
   }
 
   @Get(':userId')
@@ -80,6 +87,37 @@ export class AdminDriverApplicationsController {
   @HttpCode(200)
   approve(@CurrentUser('id') staffId: string, @Ip() ip: string, @Param('userId', { schema: userIdSchema }) userId: string) {
     return this.registration.approve({ id: staffId, ip }, userId);
+  }
+
+  @Post(':userId/hold')
+  @HttpCode(200)
+  hold(
+    @CurrentUser('id') staffId: string,
+    @Ip() ip: string,
+    @Param('userId', { schema: userIdSchema }) userId: string,
+    @Body({ schema: holdSchema }) body: z.infer<typeof holdSchema>,
+  ) {
+    return this.registration.hold({ id: staffId, ip }, userId, body.note);
+  }
+
+  @Post(':userId/resume')
+  @HttpCode(200)
+  resume(@CurrentUser('id') staffId: string, @Ip() ip: string, @Param('userId', { schema: userIdSchema }) userId: string) {
+    return this.registration.resume({ id: staffId, ip }, userId);
+  }
+
+  /** Replace one document for the driver while under review. Audit-logged. */
+  @Put(':userId/documents/:type')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 0 } }))
+  replaceDocument(
+    @CurrentUser('id') staffId: string,
+    @Ip() ip: string,
+    @Param('userId', { schema: userIdSchema }) userId: string,
+    @Param('type', { schema: documentTypeSchema }) type: z.infer<typeof documentTypeSchema>,
+    @UploadedFile() file: Express.Multer.File | undefined,
+  ) {
+    return this.registration.staffUpload({ id: staffId, ip }, userId, type, file);
   }
 
   @Post(':userId/reject')

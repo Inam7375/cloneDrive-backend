@@ -31,7 +31,10 @@ export const documentTypeSchema = z.enum(DOCUMENT_TYPES);
 export const listApplicationsSchema = z.strictObject({
   status: z.enum(APPLICATION_STATUSES).default('submitted'),
   page: z.coerce.number().int().min(1).max(1000).default(1),
+  search: z.string().trim().min(2).max(60).optional(), // name, phone or plate
 });
+
+export const holdSchema = z.strictObject({ note: z.string().trim().min(5).max(500) });
 
 export const rejectSchema = z.strictObject({
   reason: z.string().trim().min(5).max(500),
