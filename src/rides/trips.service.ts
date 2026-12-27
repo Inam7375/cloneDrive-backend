@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, desc, eq, inArray, lte, or, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lte, or, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/database.js';
 import {
   driverApplications,
@@ -175,6 +175,26 @@ export class TripsService {
     return { hasMore: rows.length > PAGE, trips: await this.tripViews(userId, rows.slice(0, PAGE)) };
   }
 
+  /**
+   * "Rate your ride" pop-ups still waiting: the rider's completed trips of the last 7 days, not rated and not skipped,
+   * newest first. The app asks on every open / sign-in, so it shows even if the app was closed when the trip ended.
+   */
+  async pendingRatings(userId: string) {
+    const rows = await this.tripRows(userId)
+      .where(
+        and(
+          eq(trips.riderId, userId),
+          eq(trips.status, 'completed'),
+          gt(trips.endedAt, new Date(Date.now() - RATE_WITHIN_MS)),
+          isNull(tripRatings.tripId),
+          isNull(trips.riderRatingSkippedAt),
+        ),
+      )
+      .orderBy(desc(trips.endedAt))
+      .limit(5);
+    return { trips: await this.tripViews(userId, rows) };
+  }
+
   /** One trip the caller rode or drove, any status, with the same privacy as history (Trip details screen). */
   async one(userId: string, tripId: string) {
     const rows = await this.tripRows(userId).where(and(eq(trips.id, tripId), or(eq(trips.riderId, userId), eq(trips.driverId, userId))));
@@ -280,6 +300,8 @@ export class TripsService {
       cancelledBy: updated.cancelledBy && (updated.cancelledBy === updated.riderId ? 'rider' : 'driver'),
       cancelReason: updated.cancelReason,
     });
+    // Live pop-up if the rider's app is open, a push if not; GET /trips/pending-ratings covers an offline phone.
+    if (action === 'complete') this.realtime.notify([updated.riderId], 'trip.rate', { tripId: updated.id });
     return updated;
   }
 }

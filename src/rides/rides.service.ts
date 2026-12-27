@@ -53,6 +53,8 @@ const ACTIVE_TRIP = [
 const FEE_BLOCKED =
   'A fee bill has been unpaid for 7 days. Pay it to go online again.';
 // No token: usually a heartbeat after the connection dropped long enough to count as offline, so re-check, don't accuse.
+export const SWITCH_TO_DRIVER = 'Switch to driver mode to go online';
+export const SWITCH_TO_RIDER = 'Switch to passenger mode to request a ride';
 export const DEVICE_RECHECK = 'Go online again so we can re-check this phone.';
 export const DEVICE_BLOCKED =
   'This phone failed the security check (rooted, emulator or modified app). Use an unmodified phone with the app from Google Play to drive.';
@@ -92,6 +94,8 @@ export class RidesService {
       throw new ForbiddenException(FEE_BLOCKED);
     // Attest once per going-online, not on every heartbeat (Google allows ~10k checks a day). Fails closed for drivers.
     if (online && !(await this.isOnline(driverId))) {
+      const [me] = await this.db.select({ lastRole: users.lastRole }).from(users).where(eq(users.id, driverId));
+      if (me?.lastRole !== 'driver') throw new ConflictException(SWITCH_TO_DRIVER);
       if (!integrityToken) throw new ForbiddenException(DEVICE_RECHECK);
       const check = await this.integrity.check(
         `online:${driverId}`,
@@ -225,9 +229,10 @@ export class RidesService {
 
   async createRequest(riderId: string, input: CreateRide) {
     const [rider] = await this.db
-      .select({ gender: users.gender, showLocation: users.showLocationToDrivers })
+      .select({ gender: users.gender, showLocation: users.showLocationToDrivers, lastRole: users.lastRole })
       .from(users)
       .where(eq(users.id, riderId));
+    if (rider?.lastRole !== 'rider') throw new ConflictException(SWITCH_TO_RIDER);
     if (input.womenOnly && rider?.gender !== 'female') throw new ForbiddenException(WOMEN_ONLY_FOR_WOMEN);
     const now = new Date();
     // Expired requests stop counting as "open" before the one-open-request rule is checked.

@@ -210,6 +210,12 @@ export class TripsController {
     return this.trips.history(userId, query);
   }
 
+  /** "Rate your ride" pop-ups waiting for the rider. Declared before ':id'. */
+  @Get('pending-ratings')
+  pendingRatings(@CurrentUser('id') userId: string) {
+    return this.trips.pendingRatings(userId);
+  }
+
   /** One past or current trip of the caller's (Trip details). Declared after current and history. */
   @Get(':id')
   one(@CurrentUser('id') userId: string, @Param('id', { schema: idSchema }) id: string) {
@@ -261,6 +267,13 @@ export class TripsController {
     @Body({ schema: ratingSchema }) body: z.infer<typeof ratingSchema>,
   ) {
     return this.ratings.rate(userId, id, body);
+  }
+
+  /** "Skip" on the pop-up: it won't show again for this trip. */
+  @Post(':id/rating/skip')
+  @HttpCode(204)
+  skipRating(@CurrentUser('id') userId: string, @Param('id', { schema: idSchema }) id: string) {
+    return this.ratings.skip(userId, id);
   }
 
   @Post(':id/report')

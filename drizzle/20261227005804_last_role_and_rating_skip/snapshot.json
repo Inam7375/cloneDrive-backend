@@ -1,0 +1,111 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "9367b950-2a5d-466c-a4dd-fd156f99dc55",
+  "prevIds": [
+    "c0efdb3a-e56a-4823-a385-12b73c34e03d"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "app_mode"
+      ],
+      "writes": [
+        "s|enum|public.app_mode",
+        "n|enum|public.app_mode",
+        "e|enum|public.app_mode",
+        "n|type|public.app_mode"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "trips",
+        "rider_rating_skipped_at"
+      ],
+      "writes": [
+        "s|col|public.trips.rider_rating_skipped_at",
+        "n|col|public.trips.rider_rating_skipped_at",
+        "e|col|public.trips.rider_rating_skipped_at"
+      ],
+      "reads": [
+        "n|tbl|public.trips",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "users",
+        "last_role"
+      ],
+      "writes": [
+        "s|col|public.users.last_role",
+        "n|col|public.users.last_role",
+        "e|col|public.users.last_role"
+      ],
+      "reads": [
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|enum|public.app_mode"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "app_mode",
+        "values": [
+          "rider",
+          "driver"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trips",
+        "name": "rider_rating_skipped_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "users",
+        "name": "last_role",
+        "type": "app_mode",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'rider'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

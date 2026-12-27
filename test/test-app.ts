@@ -5,6 +5,7 @@ import { PasswordHasher, SessionService, TokenService } from '@nestjs/authentica
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { PGlite } from '@electric-sql/pglite';
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { configureApp } from '../src/app.setup.js';
@@ -204,6 +205,7 @@ export async function makeDriver(
     vehicleYear: 2020,
     recordingConsentAt: new Date(),
   });
+  await db.update(users).set({ lastRole: 'driver' }).where(eq(users.id, user.id));
   return user;
 }
 
